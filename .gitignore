@@ -11,6 +11,7 @@ env/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.hypothesis/
 .coverage
 htmlcov/
 coverage.xml
@@ -74,7 +75,3 @@ enumgrid_kev.json
 .idea/
 .vscode/
 *.swp
-
-# ---- Machine-local Claude settings (keep launch.json, ignore local perms) ----
-.claude/settings.local.json
-.hypothesis/
