@@ -45,7 +45,7 @@ jobs:
           path: .
           format: cyclonedx-json
           output-file: enumgrid-${{ env.VERSION }}.sbom.cyclonedx.json
-          syft-version: v1.52.0
+          syft-version: v1.57.2
         env:
           SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: "true"
           SYFT_FILE_METADATA_SELECTION: "none"

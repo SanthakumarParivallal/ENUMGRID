@@ -1,4 +1,4 @@
-// Flat ESLint config for the ENUMGRID operator UI (React 18 + Vite, JS/JSX).
+// Flat ESLint config for the ENUMGRID operator UI (React 19 + Vite, JS/JSX).
 // Static-analysis gate: JS correctness (@eslint/js), React + the new JSX runtime,
 // the two Rules of Hooks, and jsx-a11y accessibility lint. Runs in CI and via
 // `npm run lint`.

@@ -130,7 +130,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
@@ -179,7 +179,7 @@ jobs:
           format: cyclonedx-json
           output-file: enumgrid.sbom.cyclonedx.json
           artifact-name: enumgrid-sbom.cyclonedx.json
-          syft-version: v1.52.0
+          syft-version: v1.57.2
         env:
           SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: "true"
           SYFT_FILE_METADATA_SELECTION: "none"

@@ -1,7 +1,7 @@
 /**
  * vitest.setup.js: test environment shims.
  * ---------------------------------------------------------------------------
- * jsdom 25 (as wired by vitest) doesn't instantiate window.localStorage, so
+ * jsdom (as wired by vitest) doesn't always instantiate window.localStorage, so
  * the bare `localStorage` global would fall through to Node's flag-gated one
  * and read as undefined. The dashboard targets a real browser, where
  * localStorage always exists, so we install a minimal in-memory Storage that

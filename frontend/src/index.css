@@ -1,6 +1,9 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind v4 entry: a single import replaces v3's three @tailwind directives.
+ * The hand-tuned design system (custom color scales driven by the CSS variables
+ * below, fonts, shadows, keyframes) still lives in tailwind.config.js, loaded via
+ * the @config compatibility directive so none of it has to be rewritten. */
+@import 'tailwindcss';
+@config '../tailwind.config.js';
 
 /* ---- Theme tokens ---------------------------------------------------------
  * Colours are RGB triplets (space-separated) consumed by Tailwind as
