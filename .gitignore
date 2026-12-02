@@ -4,7 +4,7 @@ __pycache__/
 *.egg-info/
 .eggs/
 build/
-dist/
+/dist/
 .venv/
 venv/
 env/
@@ -17,7 +17,9 @@ coverage.xml
 
 # ---- Node / frontend ----
 node_modules/
-frontend/dist/
+# frontend/dist/ is intentionally TRACKED: the prebuilt UI is bundled into the
+# wheel so `pipx install` needs no Node.js at install time. Rebuild it with:
+#   npm --prefix frontend run build
 frontend/.vite/
 *.local
 

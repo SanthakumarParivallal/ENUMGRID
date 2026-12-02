@@ -1,5 +1,6 @@
 node_modules
-dist
+# dist/ is intentionally tracked: the prebuilt UI ships inside the enumgrid
+# wheel so installing needs no Node.js. Rebuild with: npm run build
 dist-ssr
 coverage
 *.local

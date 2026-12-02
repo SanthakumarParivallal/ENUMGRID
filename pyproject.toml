@@ -32,12 +32,32 @@ dependencies = ["rich>=13.0"]
 
 [project.optional-dependencies]
 nmap = ["python-nmap>=0.7.1"]
+# The complete web cockpit. `cryptography` is REQUIRED (not optional): the
+# backend imports it at load time via discovery -> tlsinspect, so a web install
+# without it fails to start. `paramiko` powers credentialed SSH host scans.
+# uvicorn is intentionally the plain build (no [standard]): uvloop has no Windows
+# wheels, and the SSE stream works fine on the pure-Python h11 loop everywhere.
 web = [
     "fastapi>=0.110",
     "uvicorn>=0.27",
     "python-nmap>=0.7.1",
     "reportlab>=4.0",
     "zeroconf>=0.130",
+    "cryptography>=50.0.1",
+    "paramiko>=3.4",
+]
+# Everything, including the optional integrations (AWS, Active Directory, SMB,
+# passive capture, and the AI copilot providers). Each of these is loaded lazily
+# by its feature, so the base `web` install stays lean and never needs them.
+all = [
+    "enumgrid[web]",
+    "boto3>=1.34",
+    "ldap3>=2.9",
+    "pyasn1>=0.6.4",
+    "smbprotocol>=1.13",
+    "scapy>=2.5",
+    "openai>=1.40",
+    "anthropic>=0.40",
 ]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 
@@ -47,12 +67,18 @@ Repository = "https://github.com/SanthakumarParivallal/ENUMGRID"
 Issues = "https://github.com/SanthakumarParivallal/ENUMGRID/issues"
 Changelog = "https://github.com/SanthakumarParivallal/ENUMGRID/blob/main/CHANGELOG.md"
 
+# `enumgrid` dispatches between the web cockpit and the terminal scanner; see
+# enumgrid_launcher.main. (It calls purple_recon.cli for the scan path, so the
+# scanner CLI is unchanged.)
 [project.scripts]
-enumgrid = "purple_recon:cli"
+enumgrid = "enumgrid_launcher:main"
 
-# Single-file module (not a package directory).
+# Two flat modules (the scanner and the launcher) plus the enumgrid_app package,
+# into which setup.py bundles the backend (enumgrid_app/server) and the built UI
+# (enumgrid_app/web) at build time.
 [tool.setuptools]
-py-modules = ["purple_recon"]
+py-modules = ["purple_recon", "enumgrid_launcher"]
+packages = ["enumgrid_app"]
 
 # Pytest. Tests live in per-component `tests/` dirs (repo-root `tests/` for the
 # CLI, `backend/tests/` for the FastAPI service). `pythonpath` puts the repo root

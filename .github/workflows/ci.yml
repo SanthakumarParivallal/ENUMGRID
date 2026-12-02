@@ -148,6 +148,50 @@ jobs:
       - name: Production build
         run: npm run build
 
+  install-smoke:
+    name: Install smoke · ${{ matrix.os }}
+    # Proves the one-command global install works on all three OSes: build and
+    # install the wheel, then confirm `enumgrid` dispatches and `enumgrid web`
+    # boots a real server that serves the bundled SPA and the API. No Node.js is
+    # used here, which is the point: the UI ships prebuilt inside the wheel.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Installer script parses (Unix)
+        if: runner.os != 'Windows'
+        run: bash -n install.sh
+      - name: Installer script parses (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $errs = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./install.ps1), [ref]$null, [ref]$errs) > $null
+          if ($errs) { $errs | ForEach-Object { Write-Error $_.Message }; exit 1 }
+          'install.ps1 parses cleanly'
+      - name: "Guard: the UI bundle is committed (installs need no Node)"
+        shell: bash
+        run: |
+          test -f frontend/dist/index.html || {
+            echo "::error::frontend/dist is missing. Build it with 'npm --prefix frontend run build' and commit it so installs need no Node.js.";
+            exit 1;
+          }
+      - name: Install enumgrid[web] (builds and bundles the wheel)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[web]"
+      - name: Smoke test (dispatch + web cockpit boots, serves UI + API)
+        shell: bash
+        run: python scripts/smoke_install.py
+
   sbom:
     name: SBOM (CycloneDX, comprehensive - Python + npm, exact versions)
     runs-on: ubuntu-latest

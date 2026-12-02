@@ -109,6 +109,46 @@ CI-gated 100% line coverage, so a regression anywhere fails the build.
 
 ## Quickstart
 
+### Install once, run anywhere
+
+One command installs the complete tool (both the scanner CLI and the web cockpit) with
+every dependency, and puts a global `enumgrid` command on your PATH. There is nothing else
+to install by hand: the web UI is prebuilt and bundled, so **Node.js is not required**.
+
+macOS and Linux:
+
+```bash
+./install.sh
+```
+
+Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Then, from any directory:
+
+```bash
+enumgrid                    # launch the web cockpit (opens your browser)
+enumgrid 192.168.0.0/24     # run a terminal scan
+enumgrid --help             # all options
+```
+
+The installer builds a private, isolated environment, so it never disturbs your system
+Python and works even where Python is "externally managed" (PEP 668). `nmap` stays
+optional: install it for full scan fidelity, or let EnumGrid fall back to its built-in
+socket scanner. Add every optional integration (AWS, Active Directory, SMB, passive
+capture, AI copilot providers) with `./install.sh --all`. The web cockpit serves its API
+and UI together on one local port (default 8011), and `enumgrid` opens your browser to it
+automatically. All scan history and caches live under a per-user data directory, never
+inside the install.
+
+Already have [pipx](https://pipx.pypa.io)? From this folder, `pipx install ".[web]"` does
+exactly the same thing.
+
+### Run from a source checkout (development)
+
 ```bash
 ./start.sh
 ```
@@ -577,6 +617,11 @@ every push.
 
 ```text
 purple_recon.py        # the single-file CLI engine (shared primitives)
+enumgrid_launcher.py   # the `enumgrid` command: dispatches cockpit vs scanner
+enumgrid_app/          # install-time home for the bundled backend + built UI
+setup.py               # build hook: bundles backend/ + frontend/dist into the wheel
+install.sh             # ONE command: global install for macOS / Linux
+install.ps1            # ONE command: global install for Windows (PowerShell)
 pyproject.toml         # pip-install (`enumgrid` command) + pytest & ruff config
 tests/                 # CLI test suite
 backend/               # FastAPI SSE service (reuses the CLI engine)
