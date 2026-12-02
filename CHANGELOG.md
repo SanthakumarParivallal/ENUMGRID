@@ -24,6 +24,24 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
 
 ### Added
 
+- Bonjour / mDNS `.local` device names on macOS even when the operating system
+  blocks the scanner's own multicast. macOS 15+ Local Network privacy silently
+  stops an unentitled process from sending or receiving multicast, so the
+  in-process browse returns nothing and a device the router only labels
+  `MAC-82A038` stays unnamed. Discovery now asks the system mDNS daemon, through
+  the stock `dns-sd` tool (which does hold the entitlement), to browse the
+  high-value service types and resolve each advertised `.local` name to an
+  address. This recovers the exact names Angry IP Scanner and Fing show, for
+  example `Vigneshs-MacBook-Air` for a quiet MacBook at a router-labelled IP. It
+  is macOS-only and best-effort: on Linux the in-process browse already works, so
+  the fallback is skipped, and it runs only when a host is still unnamed.
+- Reverse mDNS name resolution. A device that advertises no browsable service can
+  still answer a reverse-PTR query over multicast with its own `.local` name, so
+  discovery now sends one and fills the name before the gateway-PTR fallback. This
+  helps the devices that do publish a reverse record (avahi hosts, many printers,
+  NAS and routers), so a real device-declared name always beats the router's bare
+  DHCP label. Pure standard library, no new dependency.
+
 - Per-host risk scoring. Every host now carries a single composite score from 0
   to 100, a band (minimal, low, medium, high, critical) and the list of factors
   that produced it, so a scan of a busy subnet answers "which host first?". The
@@ -96,6 +114,15 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
   are derived from the real OS routing table and the live scan result, never
   assumed, and they share the existing scan-note banner alongside the
   MAC-address-hidden note.
+
+### Changed
+
+- The AI Copilot is now a docked, non-modal side panel instead of a modal
+  overlay. It no longer dims or blurs the dashboard behind it, and the scan grid
+  stays fully readable and interactive while the copilot is open, so an operator
+  can filter hosts, open a device and read findings with the copilot alongside.
+  Escape and the close button still dismiss it; the focus trap keeps keyboard Tab
+  inside the panel while it is open.
 
 ---
 

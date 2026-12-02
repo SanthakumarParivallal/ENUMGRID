@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import os
+import re
 import shutil
 import socket
 import struct
@@ -80,6 +81,9 @@ PORT_PROBE_TIMEOUT = float(os.environ.get("ENUMGRID_PORT_TIMEOUT", "0.5"))
 # How long to listen for mDNS/Bonjour announcements. Longer = more device names
 # resolved (printers, Apple/IoT) at the cost of a slightly longer scan.
 MDNS_SECS = float(os.environ.get("ENUMGRID_MDNS_SECS", "6.0"))
+# How long to collect reverse-mDNS answers (direct `.local` name lookups). Each
+# device answers once, so this only needs to cover the local-link round trip.
+MDNS_REVERSE_SECS = float(os.environ.get("ENUMGRID_MDNS_REVERSE_SECS", "2.0"))
 # How long to wait for SSDP/UPnP replies (routers, smart TVs, media, IoT).
 SSDP_SECS = float(os.environ.get("ENUMGRID_SSDP_SECS", "2.5"))
 
@@ -481,6 +485,233 @@ def _gateway_ptr_names(ips: list[str], server: str, timeout: float = 1.0,
     return out
 
 
+# --- multicast DNS (mDNS / Bonjour) reverse name resolution ---------------- #
+# RFC 6762 multicast endpoint. A reverse-PTR query sent from an ephemeral source
+# port is a "legacy unicast" query, so every Apple/mDNS device unicasts its own
+# `.local` name straight back even when it advertises no browsable service. That
+# is exactly the name Angry IP Scanner and Fing show for such a host, and it
+# fills the gap the service-browse (`discover_mdns`) leaves for a device that is
+# quietly on the network without sharing anything.
+_MDNS_ADDR = "224.0.0.251"
+_MDNS_PORT = 5353
+
+
+def _strip_local(name: str | None) -> str | None:
+    """A device's short name from an mDNS answer (``host.local.`` -> ``host``)."""
+    if not name:
+        return None
+    short = name.rstrip(".")
+    if short.lower().endswith(".local"):
+        short = short[: -len(".local")]
+    return short or None
+
+
+def _mdns_ptr_query(reverse_pointer: str) -> bytes:
+    """A one-shot (legacy-unicast) reverse mDNS PTR query for ``reverse_pointer``.
+
+    The QU (unicast-response) bit is set on the question class so responders
+    unicast the answer back to our ephemeral source port (RFC 6762), which lets a
+    single socket both ask and listen without binding the privileged mDNS port.
+    """
+    tid = 0x4547  # "EG"; echoed back in a legacy-unicast response
+    header = struct.pack(">HHHHHH", tid, 0x0000, 1, 0, 0, 0)
+    qname = b"".join(
+        struct.pack("B", len(part)) + part.encode("ascii") for part in reverse_pointer.split(".")
+    ) + b"\x00"
+    # QTYPE=PTR(12); QCLASS=IN(1) with the top (QU/unicast-response) bit set.
+    return header + qname + struct.pack(">HH", 12, 0x8001)
+
+
+def _parse_mdns_ptrs(data: bytes) -> list[tuple[str, str]]:
+    """``(owner, target)`` for every PTR answer in an mDNS response packet.
+
+    ``owner`` is the record name (the reverse pointer we asked about) and
+    ``target`` is the `.local` name the device announced. A short or malformed
+    packet yields an empty list rather than raising.
+    """
+    results: list[tuple[str, str]] = []
+    if len(data) < 12:
+        return results
+    _id, _flags, qd, an, _ns, _ar = struct.unpack(">HHHHHH", data[:12])
+    idx = 12
+    for _ in range(qd):                                 # step over the echoed question(s)
+        _, idx = _dns_name(data, idx)
+        idx += 4
+    for _ in range(an):
+        owner, idx = _dns_name(data, idx)
+        if idx + 10 > len(data):
+            break
+        atype, _cls, _ttl, rdlen = struct.unpack(">HHIH", data[idx:idx + 10])
+        idx += 10
+        if atype == 12:                                 # PTR record: RDATA is the name
+            target, _ = _dns_name(data, idx)
+            results.append((owner.rstrip("."), target))
+        idx += rdlen
+    return results
+
+
+def _mdns_reverse_names(ips: list[str], timeout: float = MDNS_REVERSE_SECS) -> dict[str, str]:
+    """Resolve `.local` device names for ``ips`` via reverse mDNS PTR queries.
+
+    Sends one reverse-PTR question per address to the mDNS multicast group from a
+    single ephemeral socket, then collects the unicast answers for ``timeout``
+    seconds, matching each PTR answer back to its address by the record's owner
+    name (the reverse pointer). Pure stdlib and best-effort: any socket error or
+    a silent network yields no names, and discovery proceeds unchanged.
+    """
+    out: dict[str, str] = {}
+    if not ips:
+        return out
+    rev_map: dict[str, str] = {}      # "90.1.168.192.in-addr.arpa" -> "192.168.1.90"
+    for ip in ips:
+        try:
+            rev = ipaddress.ip_address(ip).reverse_pointer
+        except ValueError:
+            continue
+        rev_map[rev.lower()] = ip
+    if not rev_map:
+        return out
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    except OSError:
+        return out
+    try:
+        try:
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        except OSError:  # pragma: no cover - platform without the option
+            pass
+        for rev in rev_map:
+            try:
+                sock.sendto(_mdns_ptr_query(rev), (_MDNS_ADDR, _MDNS_PORT))
+            except OSError:
+                pass
+        deadline = time.monotonic() + timeout
+        while len(out) < len(rev_map):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                sock.settimeout(remaining)
+                data, _addr = sock.recvfrom(4096)
+            except OSError:
+                break
+            for owner, target in _parse_mdns_ptrs(data):
+                ip = rev_map.get(owner.lower())
+                name = _strip_local(target)
+                if ip and name and ip not in out:
+                    out[ip] = name
+    finally:
+        sock.close()
+    return out
+
+
+# --- system mDNS daemon fallback (works around macOS Local Network privacy) -- #
+# On macOS 15+ the OS silently blocks raw multicast from an unentitled process,
+# so the in-process browse (`discover_mdns`) and the reverse query above receive
+# nothing even on a LAN full of Bonjour devices. The system mDNS daemon *does*
+# hold the Local Network entitlement, so we ask it, through the stock `dns-sd`
+# tool, to browse the same high-value service types and resolve each advertised
+# `.local` name to an address. This recovers the exact names Angry IP / Fing
+# show (e.g. "Vigneshs-MacBook-Air" for a host the router only labels
+# "MAC-82A038"). macOS-only and best-effort: with no `dns-sd`, or on Linux where
+# the in-process browse already works, it is skipped. Read-only name resolution.
+_DNS_SD_TYPES: tuple[str, ...] = (
+    "_airplay._tcp", "_companion-link._tcp", "_raop._tcp", "_googlecast._tcp",
+    "_device-info._tcp", "_smb._tcp", "_ssh._tcp", "_http._tcp", "_ipp._tcp",
+    "_homekit._tcp", "_workstation._tcp",
+)
+# An SRV line from `dns-sd -Z` ends in the target `host.local.`; grab that host.
+_SRV_HOST_RE = re.compile(r"\bSRV\b\s+\d+\s+\d+\s+\d+\s+(\S+?\.local)\.?(?:\s|$)", re.IGNORECASE)
+_IPV4_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
+# Cap the resolver fan-out so a huge Bonjour network can't spawn a process storm.
+_DNS_SD_HOST_CAP = 64
+
+
+def _parse_dns_sd_hosts(text: str) -> set[str]:
+    """`.local` SRV target hostnames from ``dns-sd -Z`` output (deduped)."""
+    return {m.group(1) for m in _SRV_HOST_RE.finditer(text or "")}
+
+
+def _parse_dns_sd_ipv4(text: str) -> str | None:
+    """The first real (routable-or-private, non-0.0.0.0) IPv4 in ``dns-sd -G`` output."""
+    for cand in _IPV4_RE.findall(text or ""):
+        try:
+            addr = ipaddress.ip_address(cand)           # the regex can still match 999.x, so validate
+        except ValueError:
+            continue
+        if addr.version == 4 and not addr.is_unspecified:
+            return cand
+    return None
+
+
+def _run_dns_sd(binary: str, args: list[str], timeout: float) -> str:
+    """Run ``dns-sd`` with ``args``, returning whatever it printed before ``timeout``.
+
+    ``dns-sd`` browses continuously and never exits on its own, so the timeout is
+    the normal way each call ends and the partial output is the result.
+    """
+    try:
+        proc = subprocess.run(
+            [binary, *args], capture_output=True, text=True, timeout=timeout,
+        )
+        return _as_text(proc.stdout)
+    except subprocess.TimeoutExpired as exc:
+        return _as_text(exc.stdout)                     # the expected path: partial browse output
+    except (OSError, subprocess.SubprocessError):       # pragma: no cover - dns-sd present but unrunnable
+        return ""
+
+
+def _as_text(out: str | bytes | None) -> str:
+    """Decode subprocess output to text. On a timeout kill, ``TimeoutExpired``
+    can carry bytes even under ``text=True``, so normalise both forms."""
+    if out is None:
+        return ""
+    if isinstance(out, bytes):
+        return out.decode("utf-8", "replace")
+    return out
+
+
+def _system_mdns_names(timeout: float = MDNS_REVERSE_SECS) -> dict[str, str]:
+    """IP -> `.local` device name via the system ``dns-sd`` daemon (macOS only).
+
+    Browses the high-value service types, then resolves each advertised `.local`
+    host to its IPv4, so a device the in-process multicast could not reach is
+    still named. Returns {} off macOS, when ``dns-sd`` is absent, or when nothing
+    resolves; any failure is swallowed so discovery proceeds unchanged.
+    """
+    if sys.platform != "darwin":
+        return {}
+    binary = shutil.which("dns-sd")
+    if not binary:
+        return {}
+    hosts: set[str] = set()
+    with ThreadPoolExecutor(
+        max_workers=len(_DNS_SD_TYPES), thread_name_prefix="dnssd"
+    ) as pool:
+        for found in pool.map(
+            lambda t: _parse_dns_sd_hosts(_run_dns_sd(binary, ["-Z", t, "local."], timeout)),
+            _DNS_SD_TYPES,
+        ):
+            hosts |= found
+    host_list = sorted(hosts)[:_DNS_SD_HOST_CAP]
+    if not host_list:
+        return {}
+    out: dict[str, str] = {}
+    res_timeout = max(1.0, timeout / 2)
+    with ThreadPoolExecutor(
+        max_workers=min(32, len(host_list)), thread_name_prefix="dnssdg"
+    ) as pool:
+        for host, text in zip(
+            host_list,
+            pool.map(lambda h: _run_dns_sd(binary, ["-Gv4", h], res_timeout), host_list),
+        ):
+            ip = _parse_dns_sd_ipv4(text)
+            name = _strip_local(host)
+            if ip and name and ip not in out:
+                out[ip] = name
+    return out
+
+
 async def run_discovery(target: str, scan_id: str | None):
     """Async generator yielding `ScanState` snapshots as devices are found."""
     loop = asyncio.get_running_loop()
@@ -751,12 +982,46 @@ async def run_discovery(target: str, scan_id: str | None):
             if name and not host.hostname:
                 host.hostname = name
 
+    # --- 4c3) system mDNS daemon: `.local` names when our own multicast is blocked #
+    # macOS 15+ Local Network privacy silently stops this process from sending or
+    # receiving multicast, so the in-process browse above comes back empty on a
+    # LAN full of Bonjour devices. The OS mDNS daemon holds the entitlement, so
+    # we ask it (via `dns-sd`) for the forward `.local` names and fill any host
+    # still unnamed. No-op off macOS and when every host already has a name.
+    if any(not h.hostname for h in hosts.values()):
+        try:
+            sys_mdns = await loop.run_in_executor(None, _system_mdns_names)
+        except Exception:
+            sys_mdns = {}
+        for ip, name in sys_mdns.items():
+            host = hosts.get(ip)
+            if host is not None and name and not host.hostname:
+                host.hostname = name
+
+    # --- 4c4) reverse mDNS: authoritative `.local` names for the quiet hosts -- #
+    # A device that advertises no browsable service still answers a reverse PTR
+    # query over multicast with its own `.local` name (the name Angry IP / Fing
+    # show, e.g. "Vigneshs-MacBook-Air"). This runs before the gateway-PTR
+    # fallback so a real device-declared name always beats the router's generic
+    # DHCP label (e.g. "MAC-82A038"), and only for hosts still lacking a name.
+    still_unnamed = [ip for ip, h in hosts.items() if not h.hostname]
+    if still_unnamed:
+        try:
+            rev_mdns = await loop.run_in_executor(
+                None, lambda: _mdns_reverse_names(still_unnamed)
+            )
+        except Exception:
+            rev_mdns = {}
+        for ip, name in rev_mdns.items():
+            if name and not hosts[ip].hostname:
+                hosts[ip].hostname = name
+
     # --- 4d) gateway PTR: last-resort names from the router's own DNS -------- #
     # The OS resolver is often pointed at public DNS (1.1.1.1/8.8.8.8) that has
     # no record for a private address, so reverse DNS came back empty even though
     # the router knows every DHCP client's name (iPhone.home, Mac.home). Ask the
     # gateway itself (resolved once in step 2c), but only for hosts nothing richer
-    # (mDNS/SSDP/NBNS/own-OS) could name, so a device-declared name always wins.
+    # (mDNS/SSDP/NBNS/own-OS/reverse-mDNS) could name, so a device-declared name wins.
     unresolved = [ip for ip, h in hosts.items() if not h.hostname]
     if gateway and unresolved:
         try:

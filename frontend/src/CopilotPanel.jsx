@@ -545,15 +545,14 @@ function CopilotPanel({ onClose }) {
   const ready = isReady(status);
 
   return (
-    <div className="fixed inset-0 z-[70] flex justify-end">
-      <button
-        type="button" aria-label="Close copilot" tabIndex={-1}
-        className="absolute inset-0 bg-steel-950/70 backdrop-blur-sm"
-        onClick={onClose}
-      />
+    // A docked, non-modal side panel: the scan stays fully visible and usable
+    // beside it (no dimming or blur scrim), so the operator can read the grid
+    // while the copilot references it. `pointer-events-none` on the wrapper lets
+    // clicks fall through to the dashboard everywhere except the panel itself.
+    <div className="pointer-events-none fixed inset-0 z-[70] flex justify-end">
       <aside
-        ref={dialogRef} role="dialog" aria-modal="true" aria-label="ENUMGRID AI Copilot"
-        className="relative flex h-full w-full max-w-[420px] flex-col border-l border-slate-700/80 bg-steel-950 shadow-2xl"
+        ref={dialogRef} role="dialog" aria-label="ENUMGRID AI Copilot"
+        className="pointer-events-auto relative flex h-full w-full max-w-[420px] flex-col border-l border-slate-700/80 bg-steel-950 shadow-2xl"
       >
         <header className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
           <div className="flex items-center gap-2">

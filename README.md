@@ -4,7 +4,7 @@
 
 <!-- badges -->
 [![CI](https://github.com/SanthakumarParivallal/ENUMGRID/actions/workflows/ci.yml/badge.svg)](https://github.com/SanthakumarParivallal/ENUMGRID/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-1673%20passing-brightgreen.svg)](#testing-and-quality-gates)
+[![Tests](https://img.shields.io/badge/tests-1695%20passing-brightgreen.svg)](#testing-and-quality-gates)
 [![Coverage](https://img.shields.io/badge/coverage-100%25%20line-brightgreen.svg)](#testing-and-quality-gates)
 [![SAST: bandit](https://img.shields.io/badge/SAST-bandit%200%20high%2Fmed-1f6feb.svg)](#security-model)
 [![Deps: 0 CVEs](https://img.shields.io/badge/deps-0%20known%20CVEs-brightgreen.svg)](#security-model)
@@ -98,7 +98,7 @@ is held in memory only.
 
 ### Tested
 
-1501 tests. The CLI, all 31 backend modules and the frontend logic layer are held at a
+1695 tests. The CLI, all 31 backend modules and the frontend logic layer are held at a
 CI-gated 100% line coverage, so a regression anywhere fails the build.
 
 </td>
@@ -268,6 +268,11 @@ how confident it is, and stays silent when it doesn't know.
   authoritative `-O` fingerprint on top. Anything ambiguous reads `Unknown`.
 - **mDNS / Bonjour** (web). Browses for advertised services (printers, Apple gear,
   Chromecasts, Sonos, HomeKit) to fill real device names for hosts with no reverse-DNS.
+  A reverse-mDNS pass adds the `.local` name of any device that answers a reverse-PTR
+  query directly. On macOS, where Local Network privacy silently blocks a plain
+  process from doing its own multicast, discovery also asks the system mDNS daemon
+  through `dns-sd`, so a quiet MacBook the router only labels `MAC-82A038` still
+  resolves to `Vigneshs-MacBook-Air`, the same name Angry IP Scanner shows.
 - **SSDP / UPnP** (web). For devices that speak neither mDNS nor NBNS (routers, smart TVs,
   media renderers, consoles), an `M-SEARCH` plus the UPnP description yields
   `friendlyName`, manufacturer and model. SSRF-guarded and XXE-safe. A nameless gateway
@@ -519,14 +524,14 @@ make test      # ruff lint + CLI pytest + backend pytest + evaluation pytest + f
 
 <div align="center">
 
-1501 tests, all green.
+1695 tests, all green.
 
 </div>
 
 | Suite | Count | Scope |
 |---|:---:|---|
-| CLI, `tests/test_purple_recon*.py`, `tests/test_enumgrid_targeting.py`, `tests/test_enumgrid_pacing_resume.py` | **315** | Guardrails (IPv6 scope, empty and delimiter specs), NDP/ARP/OUI parsing, discovery policy, reports, export, renderers, reproducibility manifest and fuzzing. Plus the packet-rate limiter and `--resume` checkpointing, the full threaded engines (sweep/ICMP/TCP/ARP-proxy, nmap and socket enumeration), the orchestrator, both run-loops (cockpit and headless, including Ctrl-C) and the `main`/`cli` entrypoints, driven through mocked boundaries to 100% line coverage |
-| Backend, `backend/tests/test_*.py` | **895** | Scope, RBAC (constant-time tokens), per-IP throttle and the read-gated PDF endpoint; the full async scan-pipeline and FastAPI drive-through (nmap, SSH, AWS, LDAP and LLM boundaries mocked to 100%); 11 scan profiles with injection safety and adaptive all-ports; privilege auto-adaptation and runtime sudo elevation; live NVD and the offline CVE DB (whole-token match) plus backport-aware OSV; KEV and EPSS; confidence propagation; credentialed SSH; authenticated SMB share enumeration; web-DAST (TLS parse); the SNMP BER codec; AWS and LDAP parsers; the job queue; passive discovery; cron scheduling; campaign aggregation; the provenance manifest; golden-file determinism (XML to model, and byte-stable PDF); structured JSON logging; alerting and audit; multi-signal OS fingerprinting; mDNS, NBNS and SSDP; history, drift and MAC-change detection; per-host risk scoring (rubric, caps, bands, shared conformance corpus); PDF escaping; the AI copilot (4 providers including free Ollama and Gemini, scan-grounding, intent-gated tools, grounded PDF summary); and hypothesis fuzzing |
+| CLI, `tests/test_purple_recon*.py`, `tests/test_enumgrid_targeting.py`, `tests/test_enumgrid_pacing_resume.py` | **318** | Guardrails (IPv6 scope, empty and delimiter specs), NDP/ARP/OUI parsing, discovery policy, reports, export, renderers, reproducibility manifest and fuzzing. Plus the packet-rate limiter and `--resume` checkpointing, the full threaded engines (sweep/ICMP/TCP/ARP-proxy, nmap and socket enumeration), the orchestrator, both run-loops (cockpit and headless, including Ctrl-C) and the `main`/`cli` entrypoints, driven through mocked boundaries to 100% line coverage |
+| Backend, `backend/tests/test_*.py` | **917** | Scope, RBAC (constant-time tokens), per-IP throttle and the read-gated PDF endpoint; the full async scan-pipeline and FastAPI drive-through (nmap, SSH, AWS, LDAP and LLM boundaries mocked to 100%); 11 scan profiles with injection safety and adaptive all-ports; privilege auto-adaptation and runtime sudo elevation; live NVD and the offline CVE DB (whole-token match) plus backport-aware OSV; KEV and EPSS; confidence propagation; credentialed SSH; authenticated SMB share enumeration; web-DAST (TLS parse); the SNMP BER codec; AWS and LDAP parsers; the job queue; passive discovery; cron scheduling; campaign aggregation; the provenance manifest; golden-file determinism (XML to model, and byte-stable PDF); structured JSON logging; alerting and audit; multi-signal OS fingerprinting; mDNS, NBNS and SSDP, reverse-mDNS and the macOS `dns-sd` daemon name fallback; history, drift and MAC-change detection; per-host risk scoring (rubric, caps, bands, shared conformance corpus); PDF escaping; the AI copilot (4 providers including free Ollama and Gemini, scan-grounding, intent-gated tools, grounded PDF summary); and hypothesis fuzzing |
 | Frontend, `frontend/src/**/*.test.{js,jsx}` | **267** | The whole `src/lib/**` layer at 100% line coverage under jsdom: schema coercion and null-safety, CVE link, confidence and KEV/EPSS rank, the per-host risk rubric (checked against the same shared conformance corpus as the backend), API-token persistence, CSV/JSON export (formula-injection-safe), the view-preference store, the offline scan engine (seeded), the modal focus-trap, the toast provider, ⌘K palette ranking, copilot helpers (SSE parsing, Ollama setup), the safe Markdown renderer (HTML-escaped, scheme-allow-listed, XSS-tested), and the busy-retry policy |
 | Evaluation, `evaluation/test_*.py` | **178** | Discovery-benchmark metric math (precision, recall, Jaccard), multi-run stats (mean ± 95% CI), cross-environment pooling (macro-average recall across networks), scalability fit (ms per address, R², throughput), arp-scan/netdiscover/masscan baseline parsers, detection-benchmark scoring against a pinned 9-host testbed (accuracy-by-confidence, repeated-scan stability), offline CVE precision and recall (33-case corpus, Wilson CIs), live-NVD pipeline precision and recall (documented-CVE recall, version-scoping, top-N truncation loss, real `parse_nvd` on schema fixtures, and `--live` for the authoritative number), CVE-detection baselines (EnumGrid against nmap-`vulners` and Nuclei: parsers, planted-CVE recall and agreement, plus OpenVAS and Nessus report-file adapters for the heavyweight scanners), and AI-copilot eval (grounding, hallucination detection) |
 

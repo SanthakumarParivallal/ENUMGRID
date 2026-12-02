@@ -109,13 +109,16 @@ import asyncio  # noqa: E402
 
 def _install_stubs(monkeypatch, *, is_alive=None, arp=None, proxy=None, ndp=None,
                    probe_open=(), nbns=None, snmp_info=None, ttl="", mdns=None, ssdp=None,
-                   local=(None, set()), gateway=None, ptr=None, tls=None, snmp_arp=None):
+                   local=(None, set()), gateway=None, ptr=None, tls=None, snmp_arp=None,
+                   rev_mdns=None, sys_mdns=None):
     monkeypatch.setattr(d, "_oui_table", lambda: {})
     # Hermetic by default: no gateway read from the host OS routing table, no real
     # PTR query or SNMP walk sent to it, and no real TLS handshake. ptr maps
     # ip -> name, tls maps (ip, port) -> cert, snmp_arp maps ip -> mac.
     monkeypatch.setattr(d, "_default_gateway", lambda: gateway)
     monkeypatch.setattr(d, "_gateway_ptr_names", lambda ips, server, timeout=1.0: dict(ptr or {}))
+    monkeypatch.setattr(d, "_mdns_reverse_names", lambda ips, timeout=2.0: dict(rev_mdns or {}))
+    monkeypatch.setattr(d, "_system_mdns_names", lambda timeout=2.0: dict(sys_mdns or {}))
     monkeypatch.setattr(d.tlsinspect, "inspect",
                         lambda ip, port, timeout=2.0: (tls or {}).get((ip, port)))
     monkeypatch.setattr(d.snmp, "arp_table", lambda ip, timeout=1.5: dict(snmp_arp or {}))
@@ -602,6 +605,265 @@ def test_run_discovery_survives_gateway_ptr_failure(monkeypatch):
     final = _run("192.168.1.0/24")[-1]
     assert final.phase == d.ScanPhase.COMPLETE
     assert final.hosts[0].hostname is None
+
+
+# --- reverse mDNS (.local device names, the Angry IP / Fing technique) ------- #
+
+def test_strip_local():
+    assert d._strip_local(None) is None
+    assert d._strip_local("") is None
+    assert d._strip_local(".local") is None                      # nothing left after the suffix
+    assert d._strip_local("firestick.local.") == "firestick"     # trailing dot + suffix stripped
+    assert d._strip_local("Vigneshs-MacBook-Air.local") == "Vigneshs-MacBook-Air"
+    assert d._strip_local("printer") == "printer"                # no suffix -> unchanged
+
+
+def test_mdns_ptr_query_bytes():
+    rev = _ip.ip_address("192.168.1.181").reverse_pointer
+    pkt = d._mdns_ptr_query(rev)
+    tid, flags, qd, an, ns, ar = _struct.unpack(">HHHHHH", pkt[:12])
+    assert (tid, flags, qd, an) == (0x4547, 0x0000, 1, 0)        # one question, no RD
+    qtype, qclass = _struct.unpack(">HH", pkt[-4:])
+    assert qtype == 12 and qclass == 0x8001                      # PTR, QU (unicast-response) bit set
+    assert _dns_encode(rev) in pkt                               # the reverse pointer is the question
+
+
+def test_parse_mdns_ptrs():
+    # A well-formed PTR answer yields (owner, target).
+    resp = _dns_ptr_response("192.168.1.181", "Vigneshs-MacBook-Air.local")
+    rev = _ip.ip_address("192.168.1.181").reverse_pointer
+    assert d._parse_mdns_ptrs(resp) == [(rev, "Vigneshs-MacBook-Air.local")]
+    # A short packet and a non-PTR answer both yield nothing.
+    assert d._parse_mdns_ptrs(b"\x00\x00\x00") == []
+    assert d._parse_mdns_ptrs(_dns_ptr_response("192.168.1.181", "x.local", atype=5)) == []
+    # Header claims an answer but the bytes are missing -> bail, not crash.
+    truncated = _struct.pack(">HHHHHH", 0x4547, 0x8400, 1, 1, 0, 0) \
+        + _dns_encode(rev) + _struct.pack(">HH", 12, 1)
+    assert d._parse_mdns_ptrs(truncated) == []
+
+
+class _FakeMDNSSock:
+    """A UDP socket stand-in that records sends and replays canned responses."""
+
+    def __init__(self, responses, send_boom=False):
+        self._responses = list(responses)
+        self._send_boom = send_boom
+        self.sent, self.closed = [], False
+
+    def setsockopt(self, *a): pass
+    def settimeout(self, t): pass
+
+    def sendto(self, data, addr):
+        if self._send_boom:
+            raise OSError("no route to multicast group")
+        self.sent.append((data, addr))
+
+    def recvfrom(self, n):
+        if self._responses:
+            return self._responses.pop(0), (d._MDNS_ADDR, d._MDNS_PORT)
+        raise socket.timeout("done")                             # drains the listen loop
+
+    def close(self): self.closed = True
+
+
+def test_mdns_reverse_names_empty_and_bad_ip():
+    assert d._mdns_reverse_names([]) == {}                       # nothing to ask
+    assert d._mdns_reverse_names(["not-an-ip"]) == {}            # unparseable -> no query
+
+
+def test_mdns_reverse_names_resolves(monkeypatch):
+    sock = _FakeMDNSSock([
+        _dns_ptr_response("192.168.1.181", "Vigneshs-MacBook-Air.local"),
+        _dns_ptr_response("192.168.1.90", "iPhone.local"),
+    ])
+    monkeypatch.setattr(d.socket, "socket", lambda *a, **k: sock)
+    out = d._mdns_reverse_names(["192.168.1.181", "192.168.1.90", "192.168.1.5"], timeout=0.2)
+    assert out == {"192.168.1.181": "Vigneshs-MacBook-Air", "192.168.1.90": "iPhone"}
+    assert len(sock.sent) == 3 and sock.closed                   # one query per address, cleaned up
+
+
+def test_mdns_reverse_names_socket_error(monkeypatch):
+    def _boom(*a, **k):
+        raise OSError("local network blocked")
+
+    monkeypatch.setattr(d.socket, "socket", _boom)
+    assert d._mdns_reverse_names(["192.168.1.181"]) == {}        # degrades silently
+
+
+def test_mdns_reverse_names_times_out_quietly(monkeypatch):
+    sock = _FakeMDNSSock([])                                     # device never answers
+    monkeypatch.setattr(d.socket, "socket", lambda *a, **k: sock)
+    assert d._mdns_reverse_names(["192.168.1.181"], timeout=0.05) == {}
+    assert sock.closed
+
+
+def test_mdns_reverse_names_send_error_is_swallowed(monkeypatch):
+    # A multicast send blocked by the OS (e.g. Local Network privacy) is ignored.
+    sock = _FakeMDNSSock([], send_boom=True)
+    monkeypatch.setattr(d.socket, "socket", lambda *a, **k: sock)
+    assert d._mdns_reverse_names(["192.168.1.181"], timeout=0.05) == {}
+    assert sock.sent == [] and sock.closed                       # send raised, nothing recorded
+
+
+def test_mdns_reverse_names_deadline_passed(monkeypatch):
+    # With no time budget the listen loop exits immediately, before reading a reply.
+    sock = _FakeMDNSSock([_dns_ptr_response("192.168.1.181", "x.local")])
+    monkeypatch.setattr(d.socket, "socket", lambda *a, **k: sock)
+    assert d._mdns_reverse_names(["192.168.1.181"], timeout=0.0) == {}
+    assert len(sock.sent) == 1 and sock.closed                   # queried, but never listened
+
+
+def test_run_discovery_reverse_mdns_beats_gateway_ptr(monkeypatch):
+    # The real fix: a quiet host that only the router labels ("MAC-82A038") gets
+    # its authoritative `.local` name from reverse mDNS, which wins over the PTR.
+    _install_stubs(
+        monkeypatch,
+        is_alive={"192.168.1.181": (True, "ping", [], 64)},
+        arp={"192.168.1.181": "aa:bb:cc:dd:ee:81"},
+        gateway="192.168.1.1",
+        rev_mdns={"192.168.1.181": "Vigneshs-MacBook-Air"},
+        ptr={"192.168.1.181": "MAC-82A038"},                    # router's bare DHCP label
+    )
+    host = _run("192.168.1.0/24")[-1].hosts[0]
+    assert host.hostname == "Vigneshs-MacBook-Air"              # mDNS name kept, PTR skipped
+
+
+def test_run_discovery_survives_reverse_mdns_failure(monkeypatch):
+    # A failing reverse-mDNS pass must not sink the scan; gateway PTR still fills in.
+    _install_stubs(
+        monkeypatch,
+        is_alive={"192.168.1.181": (True, "ping", [], 64)},
+        arp={"192.168.1.181": "aa:bb:cc:dd:ee:81"},
+        gateway="192.168.1.1",
+        ptr={"192.168.1.181": "MAC-82A038"},
+    )
+
+    def _boom(*a, **k):
+        raise RuntimeError("multicast down")
+
+    monkeypatch.setattr(d, "_mdns_reverse_names", _boom)
+    host = _run("192.168.1.0/24")[-1].hosts[0]
+    assert host.hostname == "MAC-82A038"                        # fell through to gateway PTR, no crash
+
+
+# --- system mDNS daemon fallback (macOS Local Network privacy work-around) --- #
+
+# A trimmed `dns-sd -Z _airplay._tcp local.` dump: the SRV line carries the host.
+_DNS_SD_Z = (
+    "_airplay._tcp                                   PTR     "
+    "Vignesh\\226\\128\\153s\\032MacBook\\032Air._airplay._tcp\n"
+    "Vignesh's\\032MacBook\\032Air._airplay._tcp     SRV     0 0 7000 "
+    "Vigneshs-MacBook-Air.local. ; Replace with unicast FQDN of target host\n"
+)
+_DNS_SD_G = (
+    "Timestamp     A/R  Flags         IF  Hostname                     Address        TTL\n"
+    " 1:40:16.578  Add  40000002      11  Vigneshs-MacBook-Air.local.  192.168.1.181  4500\n"
+)
+
+
+def test_parse_dns_sd_hosts():
+    assert d._parse_dns_sd_hosts(_DNS_SD_Z) == {"Vigneshs-MacBook-Air.local"}
+    assert d._parse_dns_sd_hosts("") == set()                   # nothing to parse
+    assert d._parse_dns_sd_hosts("no srv records here") == set()
+
+
+def test_parse_dns_sd_ipv4():
+    assert d._parse_dns_sd_ipv4(_DNS_SD_G) == "192.168.1.181"
+    assert d._parse_dns_sd_ipv4("nothing numeric") is None
+    assert d._parse_dns_sd_ipv4("addr 0.0.0.0 No Such Record") is None   # unspecified skipped
+    # The regex can match an out-of-range dotted quad; ip_address rejects it, so skip to the real one.
+    assert d._parse_dns_sd_ipv4("bogus 999.1.1.1 real 192.168.1.5") == "192.168.1.5"
+
+
+def test_as_text():
+    assert d._as_text(None) == ""
+    assert d._as_text(b"bytes\xff") == "bytes�"            # undecodable byte replaced, not raised
+    assert d._as_text("already str") == "already str"
+
+
+class _FakeProc:
+    def __init__(self, stdout): self.stdout = stdout
+
+
+def test_run_dns_sd_success(monkeypatch):
+    monkeypatch.setattr(d.subprocess, "run", lambda *a, **k: _FakeProc("ok output"))
+    assert d._run_dns_sd("/usr/bin/dns-sd", ["-Z", "_x._tcp", "local."], 1.0) == "ok output"
+    monkeypatch.setattr(d.subprocess, "run", lambda *a, **k: _FakeProc(None))
+    assert d._run_dns_sd("/usr/bin/dns-sd", ["-Z"], 1.0) == ""   # None stdout -> empty
+
+
+def test_run_dns_sd_timeout_returns_partial(monkeypatch):
+    # dns-sd never exits, so a timeout is normal; its partial output is the result,
+    # and on the kill path it can arrive as bytes even under text=True.
+    def _timeout(*a, **k):
+        raise d.subprocess.TimeoutExpired(cmd="dns-sd", timeout=1.0, output=b"partial\xffdump")
+
+    monkeypatch.setattr(d.subprocess, "run", _timeout)
+    assert d._run_dns_sd("/usr/bin/dns-sd", ["-Z"], 1.0) == "partial�dump"
+
+
+def test_system_mdns_names_non_darwin(monkeypatch):
+    monkeypatch.setattr(d.sys, "platform", "linux")
+    assert d._system_mdns_names() == {}                         # Linux uses the in-process browse
+
+
+def test_system_mdns_names_no_tool(monkeypatch):
+    monkeypatch.setattr(d.sys, "platform", "darwin")
+    monkeypatch.setattr(d.shutil, "which", lambda _: None)      # dns-sd not installed
+    assert d._system_mdns_names() == {}
+
+
+def test_system_mdns_names_resolves(monkeypatch):
+    monkeypatch.setattr(d.sys, "platform", "darwin")
+    monkeypatch.setattr(d.shutil, "which", lambda _: "/usr/bin/dns-sd")
+
+    def _fake(binary, args, timeout):
+        if args[0] == "-Z":                                     # browse: only airplay has our host
+            return _DNS_SD_Z if args[1] == "_airplay._tcp" else ""
+        return _DNS_SD_G                                        # -Gv4 resolve -> the address
+
+    monkeypatch.setattr(d, "_run_dns_sd", _fake)
+    assert d._system_mdns_names(timeout=0.2) == {"192.168.1.181": "Vigneshs-MacBook-Air"}
+
+
+def test_system_mdns_names_nothing_found(monkeypatch):
+    monkeypatch.setattr(d.sys, "platform", "darwin")
+    monkeypatch.setattr(d.shutil, "which", lambda _: "/usr/bin/dns-sd")
+    monkeypatch.setattr(d, "_run_dns_sd", lambda *a, **k: "")   # no browse hits -> empty, no resolve
+    assert d._system_mdns_names() == {}
+
+
+def test_run_discovery_system_mdns_beats_gateway_ptr(monkeypatch):
+    # The macOS fix end to end: the daemon names the quiet host, the router's
+    # placeholder label never applies.
+    _install_stubs(
+        monkeypatch,
+        is_alive={"192.168.1.181": (True, "ping", [], 64)},
+        arp={"192.168.1.181": "aa:bb:cc:dd:ee:81"},
+        gateway="192.168.1.1",
+        ptr={"192.168.1.181": "MAC-82A038"},
+    )
+    monkeypatch.setattr(d, "_system_mdns_names", lambda: {"192.168.1.181": "Vigneshs-MacBook-Air",
+                                                          "127.0.0.1": "self"})  # self ignored (not in scope)
+    host = _run("192.168.1.0/24")[-1].hosts[0]
+    assert host.hostname == "Vigneshs-MacBook-Air"
+
+
+def test_run_discovery_survives_system_mdns_failure(monkeypatch):
+    _install_stubs(
+        monkeypatch,
+        is_alive={"192.168.1.181": (True, "ping", [], 64)},
+        arp={"192.168.1.181": "aa:bb:cc:dd:ee:81"},
+        gateway="192.168.1.1",
+        ptr={"192.168.1.181": "MAC-82A038"},
+    )
+
+    def _boom(*a, **k):
+        raise RuntimeError("dns-sd crashed")
+
+    monkeypatch.setattr(d, "_system_mdns_names", _boom)
+    host = _run("192.168.1.0/24")[-1].hosts[0]
+    assert host.hostname == "MAC-82A038"                        # failure swallowed, PTR still fills
 
 
 # --- TLS certificate inspection (names + expiry from TLS services) ---------- #
