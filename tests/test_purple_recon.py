@@ -412,6 +412,33 @@ def test_diff_detects_os_change():
     assert diff["changed_hosts"][0]["os_to"] == "Windows Server 2019"
 
 
+def test_diff_detects_mac_change_at_stable_ip():
+    # Same IP, different MAC: a swapped device or ARP/MAC spoofing.
+    old = _report_with([{"ip": "10.0.0.1", "os": "Linux", "mac": "00:11:22:33:44:55", "ports": []}])
+    new = _report_with([{"ip": "10.0.0.1", "os": "Linux", "mac": "66:77:88:99:AA:BB", "ports": []}])
+    diff = pr.diff_reports(old, new)
+    assert diff["has_changes"] is True
+    change = diff["changed_hosts"][0]
+    assert change["mac_from"] == "00:11:22:33:44:55"
+    assert change["mac_to"] == "66:77:88:99:AA:BB"
+
+
+def test_diff_ignores_mac_change_when_a_baseline_mac_is_absent():
+    # An older baseline with no MAC recorded must not read as a spoof.
+    old = _report_with([{"ip": "10.0.0.1", "os": "Linux", "ports": []}])
+    new = _report_with([{"ip": "10.0.0.1", "os": "Linux", "mac": "66:77:88:99:aa:bb", "ports": []}])
+    diff = pr.diff_reports(old, new)
+    assert diff["has_changes"] is False
+    assert diff["changed_hosts"] == []
+
+
+def test_diff_same_mac_different_case_is_not_a_change():
+    old = _report_with([{"ip": "10.0.0.1", "os": "Linux", "mac": "AA:BB:CC:DD:EE:FF", "ports": []}])
+    new = _report_with([{"ip": "10.0.0.1", "os": "Linux", "mac": "aa:bb:cc:dd:ee:ff", "ports": []}])
+    diff = pr.diff_reports(old, new)
+    assert diff["has_changes"] is False
+
+
 # --------------------------------------------------------------------------- #
 # load_baseline error handling (graceful, typed exceptions)
 # --------------------------------------------------------------------------- #

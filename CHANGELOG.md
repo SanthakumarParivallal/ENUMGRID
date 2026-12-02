@@ -24,6 +24,35 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
 
 ### Added
 
+- Per-host risk scoring. Every host now carries a single composite score from 0
+  to 100, a band (minimal, low, medium, high, critical) and the list of factors
+  that produced it, so a scan of a busy subnet answers "which host first?". The
+  score is a capped, additive function of facts the scan already established:
+  CVE findings (severity, with a x1.4 weight for KEV-listed and an additive term
+  for EPSS, and a discount for version-matched rather than confirmed findings),
+  layer-2 anomalies, TLS certificate problems and exposed sensitive services.
+  Nothing is probed or inferred beyond re-weighting existing findings; a host
+  with no findings scores 0. The dashboard shows a per-host risk pill with a
+  "why this host ranks" breakdown and a new "Top Risks" sidebar panel. The
+  methodology is documented in [`docs/RISK_SCORING.md`](docs/RISK_SCORING.md).
+  The rubric is implemented in both the backend (`backend/risk.py`) and the
+  frontend (`frontend/src/lib/risk.js`) and both are checked against a shared
+  conformance corpus so the two tiers cannot drift.
+- MAC and identity change detection in configuration drift. The diff between two
+  scans of the same target now flags a host whose MAC address changed while its
+  IP stayed the same, which means a different device now answers to that address
+  (a swapped box, or ARP/MAC spoofing). It is surfaced as a possible spoof in the
+  CLI drift panel and the dashboard "What Changed" panel. It only fires when both
+  snapshots recorded a MAC, so an older baseline with no MAC is never misread as
+  a change.
+- A one-command evaluation run library (`evaluation/run_eval.py`). `capture`
+  measures one authorised network with the product's own benchmark and files the
+  result; `list` shows everything captured; `report` pools the whole library into
+  the cross-environment recall figure and plot. This removes the manual filename
+  juggling that stood between the evaluation and more networks, which is the
+  evaluation's known scale gap. It wraps the existing `benchmark.py` and
+  `aggregate_runs.py`, so the statistics still live in one place and nothing new
+  is fabricated.
 - TLS certificate inspection during discovery. For every host found listening on
   a TLS port (443, 8443, 993, 995, 465 and similar), the engine completes one
   handshake and reads the certificate it presents: subject, subjectAltName,

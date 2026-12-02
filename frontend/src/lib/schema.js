@@ -239,6 +239,23 @@ export function TlsCertModel(data = {}) {
  * @property {string[]} anomalies
  */
 
+/**
+ * @typedef {Object} RiskScore
+ * @property {number} score   composite risk, 0 to 100
+ * @property {string} band    minimal|low|medium|high|critical
+ * @property {string[]} factors top contributors, worst first
+ */
+
+/** Build a validated RiskScore from a raw payload (mirrors backend `RiskScore`). */
+export function RiskScoreModel(data = {}) {
+  data = asObject(data);
+  return {
+    score: clamp(toInt(data.score, 0), 0, 100),
+    band: oneOf(data.band, ['minimal', 'low', 'medium', 'high', 'critical'], 'minimal'),
+    factors: Array.isArray(data.factors) ? data.factors.map(String) : [],
+  };
+}
+
 /** Build a validated Host from a raw (possibly partial) payload. */
 export function HostModel(data = {}) {
   data = asObject(data);
@@ -267,6 +284,10 @@ export function HostModel(data = {}) {
     vulns: Array.isArray(data.vulns) ? data.vulns.map(VulnModel) : [],
     tls: Array.isArray(data.tls) ? data.tls.map(TlsCertModel) : [],
     anomalies: Array.isArray(data.anomalies) ? data.anomalies.map(String) : [],
+    // Backend-computed prioritisation score (null until the final snapshot). The
+    // dashboard also recomputes risk live via lib/risk.js so the badge stays
+    // correct after an in-browser per-host deep scan.
+    risk: data.risk != null ? RiskScoreModel(data.risk) : null,
   };
 }
 

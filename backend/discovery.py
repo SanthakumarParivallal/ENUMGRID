@@ -36,6 +36,7 @@ def _ensure_on_path(root: str, path: list[str] | None = None) -> None:
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ensure_on_path(_ROOT)
+import risk  # noqa: E402
 import scanner  # noqa: E402
 import snmp  # noqa: E402
 import tlsinspect  # noqa: E402
@@ -815,6 +816,7 @@ async def run_discovery(target: str, scan_id: str | None):
         notes.append(_ANOMALY_NOTE.format(n=anomaly_count))
     if notice:
         notes.append(notice)
-    yield snapshot(
-        ScanPhase.COMPLETE, 100, finished=True, message=" ".join(notes) or None
-    )
+    final = snapshot(ScanPhase.COMPLETE, 100, finished=True, message=" ".join(notes) or None)
+    # Score every host for prioritisation now that all findings are in.
+    risk.annotate(final)
+    yield final

@@ -884,6 +884,7 @@ def test_render_diff_panel_all_change_kinds():
                 "closed_ports": [22],
                 "service_changes": [{"port": 80, "from": "http 1.18", "to": "http 1.24"}],
                 "os_from": "Linux", "os_to": "Windows",
+                "mac_from": "00:11:22:33:44:55", "mac_to": "66:77:88:99:aa:bb",
             }
         ],
         "baseline_finished_at": "2026-01-01T00:00:00+00:00",
@@ -893,6 +894,8 @@ def test_render_diff_panel_all_change_kinds():
     assert "GONE HOSTS" in out and "10.0.0.2" in out
     assert "443" in out and "22" in out
     assert "http 1.18" in out and "Windows" in out
+    # The MAC change is surfaced as a possible spoof or device swap.
+    assert "MAC" in out and "spoof" in out
 
 
 # --------------------------------------------------------------------------- #

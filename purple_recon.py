@@ -2401,7 +2401,14 @@ def diff_reports(old: dict, new: dict) -> dict:
                 service_changes.append({"port": port, "from": before, "to": after})
 
         os_changed = old_host.get("os") != new_host.get("os")
-        if opened or closed or service_changes or os_changed:
+        # A MAC that changes while the IP stays the same means a different device
+        # now answers to that address: a swapped box, or ARP/MAC spoofing. Only
+        # flag it when both snapshots actually recorded a MAC (an absent MAC in an
+        # older baseline must not read as a change).
+        old_mac = (old_host.get("mac") or "").strip().lower()
+        new_mac = (new_host.get("mac") or "").strip().lower()
+        mac_changed = bool(old_mac and new_mac and old_mac != new_mac)
+        if opened or closed or service_changes or os_changed or mac_changed:
             changed.append(
                 {
                     "ip": ip,
@@ -2410,6 +2417,8 @@ def diff_reports(old: dict, new: dict) -> dict:
                     "service_changes": service_changes,
                     "os_from": old_host.get("os") if os_changed else None,
                     "os_to": new_host.get("os") if os_changed else None,
+                    "mac_from": old_host.get("mac") if mac_changed else None,
+                    "mac_to": new_host.get("mac") if mac_changed else None,
                 }
             )
 
@@ -2452,6 +2461,14 @@ def render_diff_panel(diff: dict) -> Panel:
                 body.append(f"{svc['from']} → {svc['to']}\n", style="white")
             if change["os_to"]:
                 body.append(f"    ~ OS  {change['os_from']} → {change['os_to']}\n", style="white")
+            # A MAC change at a stable IP is a possible spoof or device swap: a
+            # security signal, so it is called out in the critical colour.
+            if change.get("mac_to"):
+                body.append("    ! MAC  ", style=f"bold {C_CRIMSON}")
+                body.append(
+                    f"{change['mac_from']} → {change['mac_to']}  (possible spoof or device swap)\n",
+                    style=f"bold {C_CRIMSON}",
+                )
 
     baseline = diff.get("baseline_finished_at") or "unknown"
     return Panel(

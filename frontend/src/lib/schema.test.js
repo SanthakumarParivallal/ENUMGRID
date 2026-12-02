@@ -14,6 +14,7 @@ import {
   PortModel,
   HostModel,
   TlsCertModel,
+  RiskScoreModel,
   VulnModel,
   ScanStateModel,
   emptyScanState,
@@ -118,6 +119,29 @@ describe('TlsCertModel', () => {
   });
 });
 
+describe('RiskScoreModel', () => {
+  it('defaults every field when absent', () => {
+    const r = RiskScoreModel({});
+    expect(r.score).toBe(0);
+    expect(r.band).toBe('minimal');
+    expect(r.factors).toEqual([]);
+  });
+
+  it('clamps the score to 0..100 and validates the band', () => {
+    expect(RiskScoreModel({ score: 150 }).score).toBe(100);
+    expect(RiskScoreModel({ score: -5 }).score).toBe(0);
+    expect(RiskScoreModel({ band: 'nonsense' }).band).toBe('minimal');
+    expect(RiskScoreModel({ band: 'critical' }).band).toBe('critical');
+  });
+
+  it('carries and stringifies factors', () => {
+    const r = RiskScoreModel({ score: '72', band: 'high', factors: ['CVE-1 [critical]', 7] });
+    expect(r.score).toBe(72);
+    expect(r.band).toBe('high');
+    expect(r.factors).toEqual(['CVE-1 [critical]', '7']);
+  });
+});
+
 describe('HostModel', () => {
   it('fills mac/vendor/discovered_via and maps nested ports', () => {
     const h = HostModel({
@@ -179,6 +203,14 @@ describe('HostModel', () => {
     const h = HostModel({ ip: '10.0.0.4', scanned: true, scan_warning: 'nmap gave up on this host twice' });
     expect(h.scan_warning).toBe('nmap gave up on this host twice');
     expect(HostModel({ ip: '10.0.0.4', scan_warning: 0 }).scan_warning).toBe('0');
+  });
+
+  it('defaults risk to null and maps a provided risk score', () => {
+    expect(HostModel({ ip: '10.0.0.7' }).risk).toBe(null);
+    const h = HostModel({ ip: '10.0.0.8', risk: { score: 80, band: 'critical', factors: ['CVE-x'] } });
+    expect(h.risk.score).toBe(80);
+    expect(h.risk.band).toBe('critical');
+    expect(h.risk.factors).toEqual(['CVE-x']);
   });
 });
 

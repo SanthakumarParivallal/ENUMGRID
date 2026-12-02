@@ -7,6 +7,7 @@ CVE detection, and the AI copilot's grounding.
 |---|---|
 | `benchmark.py` | Discovery: EnumGrid against `nmap -sn`, plus arp-scan, netdiscover and masscan. Precision, recall, Jaccard and timing, as mean ± 95% CI |
 | `aggregate_runs.py` | Cross-environment pooling: combines several `benchmark.py` result files, one per network, into per-tool recall as mean ± 95% CI across environments, plus a bar chart. This is the external-validity figure |
+| `run_eval.py` | One-command capture-pool-report over a persistent run library. `capture` measures one authorised network and files the result; `list` shows the library; `report` pools the whole library into the cross-environment figure. Removes the filename juggling so scaling the evaluation to more networks is a single command. Wraps `benchmark.py` (capture) and `aggregate_runs.py` (pooling); nothing new is fabricated |
 | `scalability_benchmark.py` | Scalability: discovery time and peak memory against address-space size over a widening CIDR sweep, with a least-squares fit (ms per address, R²), throughput, and a time-against-size plot |
 | `detection_benchmark.py` | Detection: open ports, service names, and planted CVEs vs a pinned testbed's known-good answer |
 | `cve_precision.py` | Offline CVE-matching precision and recall against a labelled corpus: the "no wrong CVE" gate, with no Docker and no network |
@@ -30,6 +31,13 @@ python evaluation/benchmark.py 192.168.0.0/24 --json result.json
 python evaluation/benchmark.py 192.168.0.0/24 --runs 5 --json home.json
 python evaluation/benchmark.py 10.0.5.0/24    --runs 5 --json office.json
 python evaluation/aggregate_runs.py home.json office.json --md pooled.md --plot pooled.png
+
+# --- Same thing, one command per network, with a persistent run library ---
+# (each capture is filed automatically; report pools everything captured so far)
+python evaluation/run_eval.py capture 192.168.0.0/24 --runs 5 --label home
+python evaluation/run_eval.py capture 10.0.5.0/24    --runs 5 --label office
+python evaluation/run_eval.py list
+python evaluation/run_eval.py report --md pooled.md --plot pooled.png
 
 # --- Scalability: discovery time against network size (a widening sweep you are authorized for) ---
 python evaluation/scalability_benchmark.py 10.0.0.0/26 10.0.0.0/25 10.0.0.0/24 10.0.0.0/23 \

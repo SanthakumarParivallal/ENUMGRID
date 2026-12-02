@@ -46,6 +46,7 @@ import {
   hostMatchesCategory,
   isCriticalHost,
 } from './lib/schema.js';
+import { hostRisk, BAND_META } from './lib/risk.js';
 
 /* ========================================================================== *
  * Icons: inline SVG, zero-dependency, stroke-based so they inherit color.
@@ -1196,6 +1197,80 @@ function PipelineStepper() {
   );
 }
 
+/**
+ * Colour tones per risk band. Text tones are the WCAG-safe variants
+ * (crimson-glow / sky-300), matching the rest of the dashboard.
+ */
+const RISK_TONE = {
+  critical: { text: 'text-crimson-glow', border: 'border-crimson/50', bg: 'bg-crimson/[0.12]' },
+  high: { text: 'text-amber', border: 'border-amber/50', bg: 'bg-amber/[0.10]' },
+  medium: { text: 'text-amber/90', border: 'border-amber/30', bg: 'bg-amber/[0.06]' },
+  low: { text: 'text-sky-300', border: 'border-sky-400/40', bg: 'bg-sky-400/[0.08]' },
+  minimal: { text: 'text-slate-400', border: 'border-slate-600/60', bg: 'bg-slate-700/30' },
+};
+
+/** A compact "risk NN · Band" pill; the top factors ride in the tooltip. */
+function RiskBadge({ risk }) {
+  if (!risk) return null;
+  const tone = RISK_TONE[risk.band] || RISK_TONE.minimal;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider ${tone.border} ${tone.bg} ${tone.text}`}
+      title={risk.factors?.length ? risk.factors.join('; ') : `risk ${risk.score}/100`}
+    >
+      <span className="tabular-nums">risk {risk.score}</span>
+      <span className="opacity-70">· {BAND_META[risk.band]?.label || risk.band}</span>
+    </span>
+  );
+}
+
+/**
+ * Sidebar panel: the live devices ranked by composite risk, so the operator sees
+ * "which host first?" at a glance. Risk is recomputed from each host's current
+ * findings (lib/risk.js), so it stays correct after a per-host deep scan.
+ */
+function TopRisksPanel() {
+  const { hosts } = useScan();
+  const ranked = useMemo(
+    () =>
+      (hosts || [])
+        .map((h) => ({ host: h, risk: hostRisk(h) }))
+        .filter((r) => r.risk.score > 0)
+        .sort((a, b) => b.risk.score - a.risk.score)
+        .slice(0, 6),
+    [hosts],
+  );
+  if (!ranked.length) return null;
+  return (
+    <Panel
+      title="Top Risks"
+      icon={<Icon.Alert className="h-3.5 w-3.5 text-crimson-glow" />}
+      action={<span className="rounded-sm bg-crimson/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-crimson-glow">rank</span>}
+      bodyClassName="divide-y divide-slate-800 max-h-64 overflow-y-auto"
+    >
+      {ranked.map(({ host, risk }) => {
+        const tone = RISK_TONE[risk.band] || RISK_TONE.minimal;
+        return (
+          <div key={host.ip} className="flex items-center gap-2.5 px-3 py-2">
+            <span className={`flex h-7 w-9 shrink-0 items-center justify-center rounded-sm border font-mono text-[11px] font-bold tabular-nums ${tone.border} ${tone.bg} ${tone.text}`}>
+              {risk.score}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="truncate font-mono text-xs text-slate-200">{host.ip}</span>
+                <span className={`shrink-0 text-[9px] font-semibold uppercase tracking-wider ${tone.text}`}>{BAND_META[risk.band]?.label || risk.band}</span>
+              </div>
+              <div className="truncate text-[10px] text-slate-500" title={risk.factors.join('; ')}>
+                {risk.factors[0] || host.vendor || host.hostname || 'exposure'}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </Panel>
+  );
+}
+
 function DriftRow({ sign, signClass, ip, label, dim }) {
   return (
     <div className="flex items-center gap-2 px-3 py-2">
@@ -1264,6 +1339,14 @@ function DriftPanel() {
             {(c.service_changes || []).map((s, i) => (
               <span key={`s-${i}`} className="rounded-sm border border-amber/40 bg-amber/10 px-1 font-mono text-[10px] text-amber" title={`${s.from} → ${s.to}`}>~{s.port}</span>
             ))}
+            {c.mac_to && (
+              <span
+                className="rounded-sm border border-crimson/50 bg-crimson/15 px-1 font-mono text-[10px] text-crimson-glow"
+                title={`${c.mac_from} → ${c.mac_to}`}
+              >
+                MAC changed · possible spoof
+              </span>
+            )}
           </div>
         </div>
       ))}
@@ -1460,6 +1543,7 @@ function Sidebar({ mobileOpen, onClose }) {
 
         <PipelineStepper />
         <DeviceIdentity />
+        <TopRisksPanel />
         <DriftPanel />
         <SessionLog />
         <EngineFooter />
@@ -1631,6 +1715,8 @@ function ColResizeHandle({ col, onResize, onReset }) {
 function PortDetailTable({ host }) {
   const { scanHostVulns, profiles, scanProfile, scanScripts, scanPorts } = useScan();
   const vulns = collectVulns(host);
+  const risk = hostRisk(host);
+  const riskTone = RISK_TONE[risk.band] || RISK_TONE.minimal;
   // The adapted args, so the live command matches what nmap actually runs when
   // the backend is unprivileged (see /api/profiles → effective_args).
   const prof = profiles?.[scanProfile];
@@ -1648,6 +1734,7 @@ function PortDetailTable({ host }) {
           {host.os && host.os !== 'Unknown' && (<><span className="text-slate-600">·</span><span className="max-w-[200px] truncate">{host.os}</span></>)}
           {host.ports.length > 0 && (<><span className="text-slate-600">·</span><span className="whitespace-nowrap">{host.ports.length} ports</span></>)}
           {vulns.length > 0 && (<><span className="text-slate-600">·</span><span className="whitespace-nowrap text-crimson-glow">{vulns.length} vulns</span></>)}
+          {risk.score > 0 && (<><span className="text-slate-600">·</span><RiskBadge risk={risk} /></>)}
         </div>
         <button
           onClick={(e) => { e.stopPropagation(); scanHostVulns(host.ip); }}
@@ -1660,6 +1747,22 @@ function PortDetailTable({ host }) {
           {host.vulnScanning ? (<><Spinner className="h-3 w-3" />Nmap scanning…</>) : (<><Icon.Search className="h-3.5 w-3.5" />{host.scanned ? 'Re-scan (nmap)' : 'Nmap Scan'}</>)}
         </button>
       </div>
+
+      {risk.band !== 'minimal' && risk.factors.length > 0 && (
+        <div className={`flex flex-col gap-1 rounded-lg border px-3 py-1.5 text-[11px] ${riskTone.border} ${riskTone.bg}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`text-[10px] font-semibold uppercase tracking-wider ${riskTone.text}`}>
+              Risk {risk.score}/100 · {BAND_META[risk.band]?.label || risk.band}
+            </span>
+            <span className="text-slate-500">why this host ranks</span>
+          </div>
+          <ul className="flex flex-col gap-0.5 pl-1 text-slate-300">
+            {risk.factors.map((f) => (
+              <li key={f}>· {f}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {host.scan_warning && (
         <div role="status" className="flex items-start gap-2 rounded-lg border border-crimson/40 bg-crimson/[0.07] px-3 py-1.5 text-[11px] text-crimson-glow">

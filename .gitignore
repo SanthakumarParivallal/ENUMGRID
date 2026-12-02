@@ -36,6 +36,11 @@ enumgrid_*.csv
 # ---- Scheduled-scan rules (local operator data) ----
 backend/schedules.json
 
+# ---- Evaluation run library (captured scans are operator data) ----
+# run_eval.py files each capture here; they hold real device inventory, so they
+# stay local by default. Commit a specific pooled report if you want to publish it.
+evaluation/results/runs/
+
 # ---- OUI cache (large, downloadable) ----
 oui.csv
 oui.txt

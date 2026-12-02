@@ -29,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import cve as cvedb
 import nmap
+import risk
 import threatintel
 from fingerprint import guess_device_type
 from models import (
@@ -1243,6 +1244,8 @@ async def run_pipeline(target: str, scan_id: str | None, deep: bool = False):
     state.phase = ScanPhase.COMPLETE
     state.progress = 100
     state.finished_at = time.time()
+    # Score every host for prioritisation now that all findings are in.
+    risk.annotate(state)
     yield state.model_copy(deep=True)
 
 

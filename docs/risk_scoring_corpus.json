@@ -1,0 +1,476 @@
+{
+  "_comment": "Conformance corpus for the host risk rubric. Loaded by both backend/tests/test_risk.py and frontend/src/lib/risk.test.js so the two implementations cannot drift. Methodology: docs/RISK_SCORING.md. Regenerate by re-running the generator noted in that doc.",
+  "cases": [
+    {
+      "name": "empty host",
+      "host": {
+        "ip": "10.0.0.1"
+      },
+      "expect": {
+        "score": 0,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "clean: ssh+http+https",
+      "host": {
+        "ip": "10.0.0.2",
+        "ports": [
+          {
+            "port": 22,
+            "service": "ssh",
+            "state": "open"
+          },
+          {
+            "port": 80,
+            "service": "http",
+            "state": "open"
+          },
+          {
+            "port": 443,
+            "service": "https",
+            "state": "open"
+          }
+        ]
+      },
+      "expect": {
+        "score": 1,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "one confirmed critical CVE",
+      "host": {
+        "ip": "10.0.0.3",
+        "vulns": [
+          {
+            "id": "CVE-2021-41773",
+            "severity": "critical",
+            "confidence": "confirmed"
+          }
+        ]
+      },
+      "expect": {
+        "score": 55,
+        "band": "high"
+      }
+    },
+    {
+      "name": "one confirmed high CVE",
+      "host": {
+        "ip": "10.0.0.4",
+        "vulns": [
+          {
+            "id": "CVE-x-high",
+            "severity": "high",
+            "confidence": "confirmed"
+          }
+        ]
+      },
+      "expect": {
+        "score": 35,
+        "band": "medium"
+      }
+    },
+    {
+      "name": "one medium version-matched CVE",
+      "host": {
+        "ip": "10.0.0.5",
+        "vulns": [
+          {
+            "id": "CVE-x-med",
+            "severity": "medium",
+            "confidence": "version"
+          }
+        ]
+      },
+      "expect": {
+        "score": 11,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "critical KEV + EPSS 0.94",
+      "host": {
+        "ip": "10.0.0.6",
+        "vulns": [
+          {
+            "id": "CVE-2021-41773",
+            "severity": "critical",
+            "kev": true,
+            "epss": 0.94,
+            "confidence": "confirmed"
+          }
+        ]
+      },
+      "expect": {
+        "score": 75,
+        "band": "critical"
+      }
+    },
+    {
+      "name": "five medium version-matched",
+      "host": {
+        "ip": "10.0.0.7",
+        "vulns": [
+          {
+            "id": "CVE-m-0",
+            "severity": "medium",
+            "confidence": "version"
+          },
+          {
+            "id": "CVE-m-1",
+            "severity": "medium",
+            "confidence": "version"
+          },
+          {
+            "id": "CVE-m-2",
+            "severity": "medium",
+            "confidence": "version"
+          },
+          {
+            "id": "CVE-m-3",
+            "severity": "medium",
+            "confidence": "version"
+          },
+          {
+            "id": "CVE-m-4",
+            "severity": "medium",
+            "confidence": "version"
+          }
+        ]
+      },
+      "expect": {
+        "score": 27,
+        "band": "low"
+      }
+    },
+    {
+      "name": "info CVE scores nothing",
+      "host": {
+        "ip": "10.0.0.8",
+        "vulns": [
+          {
+            "id": "CVE-info",
+            "severity": "info",
+            "confidence": "confirmed"
+          }
+        ]
+      },
+      "expect": {
+        "score": 0,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "single L2 anomaly",
+      "host": {
+        "ip": "10.0.0.9",
+        "anomalies": [
+          "MAC aa:bb shared with 10.0.0.5"
+        ]
+      },
+      "expect": {
+        "score": 22,
+        "band": "low"
+      }
+    },
+    {
+      "name": "two L2 anomalies (capped)",
+      "host": {
+        "ip": "10.0.0.10",
+        "anomalies": [
+          "dup MAC A",
+          "dup MAC B"
+        ]
+      },
+      "expect": {
+        "score": 30,
+        "band": "medium"
+      }
+    },
+    {
+      "name": "tls expired",
+      "host": {
+        "ip": "10.0.0.11",
+        "tls": [
+          {
+            "port": 443,
+            "issues": [
+              "expired"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "score": 9,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "tls self-signed",
+      "host": {
+        "ip": "10.0.0.12",
+        "tls": [
+          {
+            "port": 8443,
+            "issues": [
+              "self-signed"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "score": 4,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "tls expired + self-signed",
+      "host": {
+        "ip": "10.0.0.13",
+        "tls": [
+          {
+            "port": 443,
+            "issues": [
+              "expired",
+              "self-signed"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "score": 13,
+        "band": "low"
+      }
+    },
+    {
+      "name": "tls other issue",
+      "host": {
+        "ip": "10.0.0.14",
+        "tls": [
+          {
+            "port": 993,
+            "issues": [
+              "weak signature"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "score": 3,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "telnet + ftp exposed",
+      "host": {
+        "ip": "10.0.0.15",
+        "ports": [
+          {
+            "port": 23,
+            "service": "telnet",
+            "state": "open"
+          },
+          {
+            "port": 21,
+            "service": "ftp",
+            "state": "open"
+          }
+        ]
+      },
+      "expect": {
+        "score": 13,
+        "band": "low"
+      }
+    },
+    {
+      "name": "single telnet exposed",
+      "host": {
+        "ip": "10.0.0.16",
+        "ports": [
+          {
+            "port": 23,
+            "service": "telnet",
+            "state": "open"
+          }
+        ]
+      },
+      "expect": {
+        "score": 6,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "critical-flagged nonstandard port",
+      "host": {
+        "ip": "10.0.0.17",
+        "ports": [
+          {
+            "port": 4444,
+            "service": "metasploit",
+            "state": "open",
+            "critical": true
+          }
+        ]
+      },
+      "expect": {
+        "score": 6,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "closed sensitive port ignored",
+      "host": {
+        "ip": "10.0.0.18",
+        "ports": [
+          {
+            "port": 23,
+            "service": "telnet",
+            "state": "closed"
+          }
+        ]
+      },
+      "expect": {
+        "score": 0,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "open|filtered counts",
+      "host": {
+        "ip": "10.0.0.19",
+        "ports": [
+          {
+            "port": 445,
+            "service": "smb",
+            "state": "open|filtered"
+          }
+        ]
+      },
+      "expect": {
+        "score": 6,
+        "band": "minimal"
+      }
+    },
+    {
+      "name": "many datastores exposed (exposure cap)",
+      "host": {
+        "ip": "10.0.0.20",
+        "ports": [
+          {
+            "port": 6379,
+            "service": "redis",
+            "state": "open"
+          },
+          {
+            "port": 27017,
+            "service": "mongodb",
+            "state": "open"
+          },
+          {
+            "port": 9200,
+            "service": "elasticsearch",
+            "state": "open"
+          },
+          {
+            "port": 3306,
+            "service": "mysql",
+            "state": "open"
+          },
+          {
+            "port": 5432,
+            "service": "postgresql",
+            "state": "open"
+          }
+        ]
+      },
+      "expect": {
+        "score": 20,
+        "band": "low"
+      }
+    },
+    {
+      "name": "port-level vuln counted",
+      "host": {
+        "ip": "10.0.0.21",
+        "ports": [
+          {
+            "port": 80,
+            "service": "http",
+            "state": "open",
+            "vulns": [
+              {
+                "id": "CVE-port",
+                "severity": "high",
+                "confidence": "confirmed"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "score": 35,
+        "band": "medium"
+      }
+    },
+    {
+      "name": "kitchen sink (cap at 100)",
+      "host": {
+        "ip": "10.0.0.22",
+        "vulns": [
+          {
+            "id": "CVE-1",
+            "severity": "critical",
+            "kev": true,
+            "epss": 0.97,
+            "confidence": "confirmed"
+          },
+          {
+            "id": "CVE-2",
+            "severity": "critical",
+            "confidence": "confirmed"
+          },
+          {
+            "id": "CVE-3",
+            "severity": "high",
+            "confidence": "confirmed"
+          }
+        ],
+        "anomalies": [
+          "dup MAC"
+        ],
+        "tls": [
+          {
+            "port": 443,
+            "issues": [
+              "expired",
+              "self-signed"
+            ]
+          }
+        ],
+        "ports": [
+          {
+            "port": 23,
+            "service": "telnet",
+            "state": "open"
+          },
+          {
+            "port": 445,
+            "service": "smb",
+            "state": "open"
+          },
+          {
+            "port": 3389,
+            "service": "rdp",
+            "state": "open"
+          }
+        ]
+      },
+      "expect": {
+        "score": 100,
+        "band": "critical"
+      }
+    }
+  ]
+}

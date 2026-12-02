@@ -108,6 +108,18 @@ class TlsCert(BaseModel):
     issues: list[str] = Field(default_factory=list)  # e.g. "expired", "self-signed"
 
 
+class RiskScore(BaseModel):
+    """A prioritisation score for one host, derived only from facts the scan
+    already established (CVEs with their KEV/EPSS signals, TLS problems, L2
+    anomalies, exposed sensitive services). The rubric is documented in
+    ``docs/RISK_SCORING.md`` and computed by ``backend/risk.py``; nothing here is
+    probed or inferred beyond re-weighting existing findings."""
+
+    score: int = 0                                   # composite risk, 0 to 100
+    band: str = "minimal"                            # minimal|low|medium|high|critical
+    factors: list[str] = Field(default_factory=list)  # top contributors, worst first
+
+
 class Host(BaseModel):
     ip: str
     hostname: str | None = None
@@ -132,6 +144,10 @@ class Host(BaseModel):
     vulns: list[Vuln] = Field(default_factory=list)  # host-level NSE findings
     tls: list[TlsCert] = Field(default_factory=list)  # certs read from TLS ports
     anomalies: list[str] = Field(default_factory=list)  # L2 security flags (e.g. a shared MAC)
+    # Composite prioritisation score, set on the final snapshot by `risk.annotate`.
+    # None until scored (e.g. mid-scan snapshots), so the UI can tell "not yet
+    # scored" apart from "scored zero".
+    risk: RiskScore | None = None
 
 
 class ScanState(BaseModel):
