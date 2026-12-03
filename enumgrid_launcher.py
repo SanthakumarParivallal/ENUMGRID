@@ -173,15 +173,210 @@ def _mount_spa(fastapi_app, web_root: str):
     return fastapi_app
 
 
-def _banner(url: str, has_ui: bool) -> None:
-    rule = "=" * 56
-    sys.stdout.write(
-        "\n" + rule + "\n"
-        "  EnumGrid is running.\n"
-        f"  {'Open: ' if has_ui else 'API:  '} {url}\n"
-        "  Press Ctrl-C to stop.\n"
-        + rule + "\n\n"
+# --------------------------------------------------------------------------- #
+# Boot banner: the same 3-D ENUMGRID wordmark the `start.sh` launcher shows, so
+# the global `enumgrid` command opens with the project's own look instead of a
+# bare line. The wordmark is two materials: the full block is the lit FACE of a
+# letter and the box-drawing glyphs are the extruded SIDE falling away from it,
+# so painting the two from different points on one colour ramp is the whole 3-D
+# effect. ENUM carries a steel ramp and GRID an amber one, matching the app
+# header. Everything degrades: colour off under NO_COLOR, a plain one-liner when
+# the output is not a terminal or is too narrow, and the whole thing is skipped
+# with ENUMGRID_NO_BANNER=1 (ENUMGRID_BANNER_STATIC=1 keeps the art but drops the
+# animation). It is wrapped so a drawing error can never stop the cockpit.
+# --------------------------------------------------------------------------- #
+_WM_L = (
+    "███████╗███╗   ██╗██╗   ██╗███╗   ███╗",
+    "██╔════╝████╗  ██║██║   ██║████╗ ████║",
+    "█████╗  ██╔██╗ ██║██║   ██║██╔████╔██║",
+    "██╔══╝  ██║╚██╗██║██║   ██║██║╚██╔╝██║",
+    "███████╗██║ ╚████║╚██████╔╝██║ ╚═╝ ██║",
+    "╚══════╝╚═╝  ╚═══╝ ╚═════╝ ╚═╝     ╚═╝",
+)
+_WM_R = (
+    " ██████╗ ██████╗ ██╗██████╗ ",
+    "██╔════╝ ██╔══██╗██║██╔══██╗",
+    "██║  ███╗██████╔╝██║██║  ██║",
+    "██║   ██║██╔══██╗██║██║  ██║",
+    "╚██████╔╝██║  ██║██║██████╔╝",
+    " ╚═════╝ ╚═╝  ╚═╝╚═╝╚═════╝ ",
+)
+_WM_W = 66  # printed width of the two halves together
+
+# Face/side 256-colour stops per row, darkening downwards so the light reads as
+# overhead. The amber ramp is the app's own brand sweep at its nearest stops.
+_FACE_L = (255, 253, 251, 249, 247, 245)
+_SIDE_L = (238, 238, 237, 237, 236, 236)
+_FACE_R = (222, 221, 220, 214, 208, 202)
+_SIDE_R = (94, 94, 94, 58, 58, 58)
+_RESET = "\033[0m"
+
+
+def _enable_vt_windows() -> bool:
+    """Turn on ANSI escape handling on Windows consoles; a no-op elsewhere."""
+    if not sys.platform.startswith("win"):
+        return True
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))  # ENABLE_VT
+    except Exception:
+        return False
+
+
+def _detect_style():
+    """Resolve how much the current stdout can render: colour, 256-colour depth,
+    animation, and width. One probe shared by the boot banner and the running box."""
+    import shutil
+    import types
+
+    try:
+        tty = sys.stdout.isatty()
+    except Exception:
+        tty = False
+    term = os.environ.get("TERM", "")
+    color = bool(tty and not os.environ.get("NO_COLOR") and term != "dumb" and _enable_vt_windows())
+    colorterm = os.environ.get("COLORTERM", "")
+    c256 = bool(color and (colorterm in ("truecolor", "24bit") or "256color" in term))
+    no_banner = bool(os.environ.get("ENUMGRID_NO_BANNER"))
+    animate = bool(color and not no_banner and not os.environ.get("ENUMGRID_BANNER_STATIC"))
+    try:
+        cols = shutil.get_terminal_size((80, 24)).columns
+    except Exception:
+        cols = 80
+    paint = (lambda s: s) if color else (lambda s: "")
+    return types.SimpleNamespace(
+        tty=tty, color=color, c256=c256, animate=animate, cols=cols, no_banner=no_banner,
+        BOLD=paint("\033[1m"), DIM=paint("\033[2m"), GRN=paint("\033[32m"), RST=paint("\033[0m"),
     )
+
+
+def _paint(glyphs: str, face: str, side: str) -> str:
+    """Wrap every lit block in the face colour and leave the extruded side in the
+    side colour, in one pass of string replacement (safe on any locale)."""
+    return side + glyphs.replace("█", _RESET + face + "█" + side) + _RESET
+
+
+def _wm_row(i: int, lit: int, st) -> str:
+    """One wordmark row. `lit` is the row the power-on highlight is crossing."""
+    if st.c256:
+        fl, sl = f"\033[38;5;{_FACE_L[i]}m", f"\033[38;5;{_SIDE_L[i]}m"
+        fr, sr = f"\033[38;5;{_FACE_R[i]}m", f"\033[38;5;{_SIDE_R[i]}m"
+        if i == lit:
+            fl, fr = "\033[38;5;231m", "\033[38;5;230m"
+    else:
+        fl, sl, fr, sr = "\033[1;37m", st.DIM, "\033[1;33m", st.DIM
+        if i == lit:
+            fl = fr = "\033[1;37m"
+    return "  " + _paint(_WM_L[i], fl, sl) + _paint(_WM_R[i], fr, sr) + "\n"
+
+
+def _wm_reflection(st) -> str:
+    """The base row flipped top-for-bottom and printed nearly black, so the
+    letters pick up a faint reflection and read as standing on something."""
+    left = _WM_L[5].replace("╚", "╔").replace("╝", "╗")
+    right = _WM_R[5].replace("╚", "╔").replace("╝", "╗")
+    if st.c256:
+        return f"  \033[38;5;235m{left}\033[38;5;236m{right}{_RESET}\n"
+    return f"  {st.DIM}{left}{right}{st.RST}\n"
+
+
+def _tagline(st) -> str:
+    return (
+        f"  {st.DIM}network enumeration cockpit{st.RST}   "
+        f"{st.DIM}ICMP · ARP · NDP · mDNS · NBNS · nmap{st.RST}\n\n"
+    )
+
+
+def _boot_banner(st=None) -> None:
+    st = st or _detect_style()
+    if st.no_banner:
+        return
+    write = sys.stdout.write
+    try:
+        # Not a usable terminal, or too narrow for the 66-column wordmark: say the
+        # same thing on one line rather than wrap the art into nonsense.
+        if not st.tty or st.cols < _WM_W + 4:
+            if st.color:
+                write(f"\n{st.BOLD}ENUMGRID{st.RST} {st.DIM}· network enumeration cockpit{st.RST}\n\n")
+            else:
+                write("\nENUMGRID · network enumeration cockpit\n\n")
+            sys.stdout.flush()
+            return
+
+        if not st.color:
+            # Shape only, no colour (e.g. NO_COLOR): the static wordmark still reads.
+            for i in range(6):
+                write("  " + _WM_L[i] + _WM_R[i] + "\n")
+            write("\n  network enumeration cockpit   ICMP · ARP · NDP · mDNS · NBNS · nmap\n\n")
+            sys.stdout.flush()
+            return
+
+        import time
+
+        if st.animate:
+            write("\033[?25l")  # hide the cursor for the animation
+            # 1) rows drop in top to bottom, each lit as it lands.
+            for i in range(6):
+                write(_wm_row(i, i, st))
+                sys.stdout.flush()
+                time.sleep(0.05)
+                write("\033[1A")
+                write(_wm_row(i, -1, st))
+            # 2) two passes of a highlight sweeping down the faces: the power-on.
+            for _pass in range(2):
+                for i in range(6):
+                    write("\033[6A")
+                    write("".join(_wm_row(j, i, st) for j in range(6)))
+                    sys.stdout.flush()
+                    time.sleep(0.03)
+            write("\033[6A")
+            write("".join(_wm_row(j, -1, st) for j in range(6)))
+            write(_wm_reflection(st))
+            # 3) a radar rule that draws itself out behind a bright head.
+            write("  ")
+            for _x in range(_WM_W):
+                write("\033[38;5;35m━\033[38;5;48m▶\b" if st.c256 else f"{st.GRN}━{st.RST}")
+                sys.stdout.flush()
+                time.sleep(0.004)
+            write(st.RST + "\n")
+            write("\033[?25h")  # cursor back
+        else:
+            write("".join(_wm_row(i, -1, st) for i in range(6)))
+            write(_wm_reflection(st))
+            if st.c256:
+                write("  \033[38;5;35m" + "━" * (_WM_W - 1) + "\033[38;5;48m▶\033[0m\n")
+            else:
+                write(f"  {st.GRN}{'━' * _WM_W}{st.RST}\n")
+
+        write(_tagline(st))
+        sys.stdout.flush()
+    except Exception:
+        # The banner must never stop the cockpit from launching.
+        try:
+            write("\033[?25h\nENUMGRID · network enumeration cockpit\n\n")
+            sys.stdout.flush()
+        except Exception:
+            pass
+
+
+def _banner(url: str, has_ui: bool, st=None) -> None:
+    st = st or _detect_style()
+    rule = ("═" if st.color else "=") * 56
+    write = sys.stdout.write
+    write("\n" + (f"{st.GRN}{rule}{st.RST}" if st.color else rule) + "\n")
+    write(f"  {st.BOLD}EnumGrid is running.{st.RST}\n")
+    write(f"  {'Open:' if has_ui else 'API: '}  {st.BOLD}{url}{st.RST}\n")
+    if has_ui:
+        write(f"  The target auto-fills to your network. Just click {st.BOLD}Start Scan{st.RST}.\n")
+        write(f"  Look for the green {st.GRN}LIVE STREAM{st.RST} badge.\n")
+    write(f"  Press {st.BOLD}Ctrl-C{st.RST} to stop.\n")
+    write((f"{st.GRN}{rule}{st.RST}" if st.color else rule) + "\n\n")
     sys.stdout.flush()
 
 
@@ -225,6 +420,8 @@ def run_web(argv: list[str]) -> int:
         sys.stderr.write("enumgrid web: --port needs a number and --host needs a value.\n")
         return 2
 
+    st = _detect_style()
+    _boot_banner(st)
     _prepare_data_dir()
 
     # Put the backend directory first on sys.path so its flat imports
@@ -256,7 +453,7 @@ def run_web(argv: list[str]) -> int:
 
     shown_host = "localhost" if host in ("0.0.0.0", "::", "") else host
     url = f"http://{shown_host}:{port}/"
-    _banner(url, bool(web))
+    _banner(url, bool(web), st)
     if open_browser:
         _open_browser_when_ready(host, port, url)
 

@@ -22,8 +22,44 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
 
 ## [Unreleased]
 
+---
+
+## [2.0.0] - 2026-12-03
+
+The second major release. The biggest change is the install: one command now sets
+up the whole tool, both the terminal scanner and the web cockpit, and leaves a
+global `enumgrid` command behind that needs neither Node.js nor a source checkout
+to run. This release also adds per-host risk scoring, TLS certificate inspection
+and several new ways to resolve a device's real name, and it updates the frontend
+and backend dependencies to their current majors. The additions are backward
+compatible at the HTTP API and the CLI; the major version reflects the new install
+path and the scope of the discovery and scoring work.
+
 ### Added
 
+- A one-command global install, so setup is a single step and the tool then runs
+  from anywhere. `install.sh` (macOS and Linux) and `install.ps1` (Windows) build
+  a private, isolated Python environment, install EnumGrid and every dependency
+  into it, and put one `enumgrid` command on the PATH. The web UI is prebuilt and
+  bundled into the wheel (`setup.py` copies `backend/` and `frontend/dist/` into
+  the installed package), so the install needs neither Node.js nor a source
+  checkout, and the isolated environment installs cleanly on a Python marked
+  externally-managed (PEP 668). One command fronts both halves: `enumgrid` opens
+  the web cockpit, which now serves its API and the UI together on a single local
+  port, and `enumgrid 192.168.0.0/24` runs the terminal scanner. `nmap` stays
+  optional, with the built-in socket scanner as the fallback, so installation
+  never fails on its account; `--all` adds the optional integrations (AWS, Active
+  Directory, SMB, passive capture, copilot providers). All scan history and caches
+  are redirected to a per-user data directory, so a global install never writes
+  inside its own site-packages. `pipx install ".[web]"` does the same thing, and
+  `scripts/smoke_install.py` exercises a built install end to end.
+- The installed `enumgrid` command opens the web cockpit with the same animated
+  wordmark the `start.sh` launcher shows, so a global install greets you as the
+  project rather than a bare server start. It draws the steel-and-amber ENUMGRID
+  wordmark and the discovery-method tagline, falls back to a plain line when the
+  output is not a terminal or is too narrow, honours `NO_COLOR`, and is turned off
+  with `ENUMGRID_NO_BANNER=1`. Drawing it can never delay or stop the cockpit: on
+  any error it prints a single line and the server starts regardless.
 - Bonjour / mDNS `.local` device names on macOS even when the operating system
   blocks the scanner's own multicast. macOS 15+ Local Network privacy silently
   stops an unentitled process from sending or receiving multicast, so the
@@ -114,6 +150,12 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
   are derived from the real OS routing table and the live scan result, never
   assumed, and they share the existing scan-note banner alongside the
   MAC-address-hidden note.
+- A release workflow that attaches a CycloneDX software bill of materials to each
+  GitHub release. `.github/workflows/sbom-release.yml` runs when a release is
+  published, or on demand against an existing tag, and builds the same SBOM the CI
+  pipeline already produces (same Syft version and settings), then uploads it as a
+  release asset. Each tagged version now ships a machine-readable dependency
+  inventory beside it.
 
 ### Changed
 
@@ -123,6 +165,12 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
   can filter hosts, open a device and read findings with the copilot alongside.
   Escape and the close button still dismiss it; the focus trap keeps keyboard Tab
   inside the panel while it is open.
+- The frontend moved to its current major dependencies: React 19, Tailwind CSS v4
+  (configured through `@config`), Vite 8 and Vitest 5, with jsdom 31 for the test
+  DOM. The backend took reportlab 5 for the PDF report and the current `anthropic`
+  and `openai` SDKs, and CI now runs on Node 22. Every coverage and security gate
+  passes on the new versions (ruff, ESLint, bandit, pip-audit and npm audit all
+  clean), and the prebuilt UI bundle was rebuilt from the new toolchain.
 
 ---
 
@@ -937,5 +985,6 @@ asserts a mobile OS.
 
 [kac]: https://keepachangelog.com/en/1.1.0/
 [semver]: https://semver.org/spec/v2.0.0.html
-[Unreleased]: https://github.com/SanthakumarParivallal/ENUMGRID/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/SanthakumarParivallal/ENUMGRID/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/SanthakumarParivallal/ENUMGRID/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/SanthakumarParivallal/ENUMGRID/releases/tag/v1.0.0

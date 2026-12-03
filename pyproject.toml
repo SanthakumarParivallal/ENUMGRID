@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "enumgrid"
-version = "1.0.0"
+version = "2.0.0"
 description = "ENUMGRID: the Enumeration Platform. Angry-IP-style device discovery + nmap service/vuln depth + live CVE intelligence, as a CLI and a web cockpit."
 readme = "README.md"
 requires-python = ">=3.10"

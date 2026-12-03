@@ -138,7 +138,7 @@ out-running masscan.
 ### 3.1 Two-tier architecture
 
 ENUMGRID ships as (a) a single-file CLI (`purple_recon.py`) for scriptable,
-terminal-first use, and (b) a FastAPI backend (~30 modules) driving a React/Vite
+terminal-first use, and (b) a FastAPI backend (~33 modules) driving a React/Vite
 dashboard for interactive triage. Both tiers share the same core: a
 `ScopeValidator` (authorisation gate), the scan engine, the CVE-correlation
 pipeline, and the report and provenance layer. A scan proceeds in two phases: Phase 1
@@ -199,12 +199,12 @@ model emits that is not in the scan. This is measured in
 
 ## 5. Implementation
 
-The backend is Python/FastAPI (~30 modules: scanner, CVE correlation across
+The backend is Python/FastAPI (~33 modules: scanner, CVE correlation across
 NVD/`vulners`/OSV, KEV/EPSS triage, report/PDF, auth with per-IP throttling,
 structured logging). The frontend is React/Vite/TypeScript. Engineering rigour is
 part of the credibility argument rather than the research claim: the repository
-carries 1,501 automated tests (Python 1,287, being CLI 315, backend 794 and
-evaluation 178, plus frontend 214), CI-gated line-coverage floors (100% on
+carries 1,695 automated tests (Python 1,428, being CLI 318, backend 917 and
+evaluation 193, plus frontend 267), CI-gated line-coverage floors (100% on
 load-bearing modules), clean
 SAST (`bandit`) and dependency audit (`pip-audit`), an SBOM, and a digest-pinned
 non-root Docker image. Critically, the evaluation harnesses call the **same code

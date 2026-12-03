@@ -36,7 +36,7 @@ routable. Tear down with `colima stop`.
 ## Verify the scoring math and figures (no Docker, no network)
 
 ```bash
-python -m pytest evaluation/                     # 178 tests, all harness scoring
+python -m pytest evaluation/                     # 193 tests, all harness scoring
 python docs/screenshots/redact.py --check        # figure redaction regions in bounds
 ```
 

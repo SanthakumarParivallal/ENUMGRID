@@ -111,7 +111,7 @@ except ImportError:  # pragma: no cover - optional dependency
 # Constants & palette
 # --------------------------------------------------------------------------- #
 APP_NAME = "ENUMGRID"
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 # The tool's author (fixed provenance). This is NOT the person running a scan:
 # that is the *operator*, resolved per-run by `resolve_operator()` and recorded
 # separately in every report, so a deliverable never misattributes the scan.

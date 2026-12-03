@@ -98,7 +98,7 @@ is held in memory only.
 
 ### Tested
 
-1695 tests. The CLI, all 31 backend modules and the frontend logic layer are held at a
+1695 tests. The CLI, all 33 backend modules and the frontend logic layer are held at a
 CI-gated 100% line coverage, so a regression anywhere fails the build.
 
 </td>
@@ -573,20 +573,20 @@ make test      # ruff lint + CLI pytest + backend pytest + evaluation pytest + f
 | CLI, `tests/test_purple_recon*.py`, `tests/test_enumgrid_targeting.py`, `tests/test_enumgrid_pacing_resume.py` | **318** | Guardrails (IPv6 scope, empty and delimiter specs), NDP/ARP/OUI parsing, discovery policy, reports, export, renderers, reproducibility manifest and fuzzing. Plus the packet-rate limiter and `--resume` checkpointing, the full threaded engines (sweep/ICMP/TCP/ARP-proxy, nmap and socket enumeration), the orchestrator, both run-loops (cockpit and headless, including Ctrl-C) and the `main`/`cli` entrypoints, driven through mocked boundaries to 100% line coverage |
 | Backend, `backend/tests/test_*.py` | **917** | Scope, RBAC (constant-time tokens), per-IP throttle and the read-gated PDF endpoint; the full async scan-pipeline and FastAPI drive-through (nmap, SSH, AWS, LDAP and LLM boundaries mocked to 100%); 11 scan profiles with injection safety and adaptive all-ports; privilege auto-adaptation and runtime sudo elevation; live NVD and the offline CVE DB (whole-token match) plus backport-aware OSV; KEV and EPSS; confidence propagation; credentialed SSH; authenticated SMB share enumeration; web-DAST (TLS parse); the SNMP BER codec; AWS and LDAP parsers; the job queue; passive discovery; cron scheduling; campaign aggregation; the provenance manifest; golden-file determinism (XML to model, and byte-stable PDF); structured JSON logging; alerting and audit; multi-signal OS fingerprinting; mDNS, NBNS and SSDP, reverse-mDNS and the macOS `dns-sd` daemon name fallback; history, drift and MAC-change detection; per-host risk scoring (rubric, caps, bands, shared conformance corpus); PDF escaping; the AI copilot (4 providers including free Ollama and Gemini, scan-grounding, intent-gated tools, grounded PDF summary); and hypothesis fuzzing |
 | Frontend, `frontend/src/**/*.test.{js,jsx}` | **267** | The whole `src/lib/**` layer at 100% line coverage under jsdom: schema coercion and null-safety, CVE link, confidence and KEV/EPSS rank, the per-host risk rubric (checked against the same shared conformance corpus as the backend), API-token persistence, CSV/JSON export (formula-injection-safe), the view-preference store, the offline scan engine (seeded), the modal focus-trap, the toast provider, ⌘K palette ranking, copilot helpers (SSE parsing, Ollama setup), the safe Markdown renderer (HTML-escaped, scheme-allow-listed, XSS-tested), and the busy-retry policy |
-| Evaluation, `evaluation/test_*.py` | **178** | Discovery-benchmark metric math (precision, recall, Jaccard), multi-run stats (mean ± 95% CI), cross-environment pooling (macro-average recall across networks), scalability fit (ms per address, R², throughput), arp-scan/netdiscover/masscan baseline parsers, detection-benchmark scoring against a pinned 9-host testbed (accuracy-by-confidence, repeated-scan stability), offline CVE precision and recall (33-case corpus, Wilson CIs), live-NVD pipeline precision and recall (documented-CVE recall, version-scoping, top-N truncation loss, real `parse_nvd` on schema fixtures, and `--live` for the authoritative number), CVE-detection baselines (EnumGrid against nmap-`vulners` and Nuclei: parsers, planted-CVE recall and agreement, plus OpenVAS and Nessus report-file adapters for the heavyweight scanners), and AI-copilot eval (grounding, hallucination detection) |
+| Evaluation, `evaluation/test_*.py` | **193** | Discovery-benchmark metric math (precision, recall, Jaccard), multi-run stats (mean ± 95% CI), cross-environment pooling (macro-average recall across networks), scalability fit (ms per address, R², throughput), arp-scan/netdiscover/masscan baseline parsers, detection-benchmark scoring against a pinned 9-host testbed (accuracy-by-confidence, repeated-scan stability), offline CVE precision and recall (33-case corpus, Wilson CIs), live-NVD pipeline precision and recall (documented-CVE recall, version-scoping, top-N truncation loss, real `parse_nvd` on schema fixtures, and `--live` for the authoritative number), CVE-detection baselines (EnumGrid against nmap-`vulners` and Nuclei: parsers, planted-CVE recall and agreement, plus OpenVAS and Nessus report-file adapters for the heavyweight scanners), and AI-copilot eval (grounding, hallucination detection) |
 
 Static analysis is clean: ruff 0, ESLint 0 (react-hooks + jsx-a11y), bandit SAST 0
 high/medium, pip-audit 0 known CVEs (including the pinned `requirements.lock`), and npm
 audit 0 both for the shipped bundle and across the full dev tree (vite 8, vitest 4). CI
 gates the shipped bundle with `npm audit --omit=dev`, and the dev tree is audited by hand
 at release, so that a build-tool advisory cannot block a security fix. CI
-([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs 6 jobs: lint, security
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs 7 jobs: lint, security
 (bandit, pip-audit on `requirements.lock`, npm audit), CLI (Python 3.10 to 3.14 matrix),
-backend, frontend (ESLint, Vitest, build) and a CycloneDX SBOM, with coverage gates on
-every push.
+backend, frontend (ESLint, Vitest, build), a cross-platform install smoke test, and a
+CycloneDX SBOM, with coverage gates on every push.
 
-> The CLI (`purple_recon.py`, 1 531 statements), every one of the 31 backend modules
-> (4 283 statements), and the whole frontend `src/lib/**` logic layer are held at a full
+> The CLI (`purple_recon.py`, 1 537 statements), every one of the 33 backend modules
+> (4 911 statements), and the whole frontend `src/lib/**` logic layer are held at a full
 > 100% line coverage, raised the honest way by mocking only true I/O boundaries. A
 > regression anywhere in the CLI, backend, or frontend logic fails the build. The big React
 > views (`IndustrialDashboard`, `ScanContext`, `CopilotPanel`) are held by ESLint and the
