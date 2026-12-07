@@ -13,7 +13,7 @@ PY      := .venv/bin/python
 PIP     := .venv/bin/pip
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev backend frontend test test-cli test-backend test-eval test-frontend lint clean
+.PHONY: help setup dev backend frontend test test-cli test-backend test-eval test-frontend lint clean offline-bundle
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -65,6 +65,9 @@ test-frontend: ## Frontend unit tests at CI's coverage gate (src/lib at 100%)
 
 lint: ## Static analysis (ruff)
 	$(PY) -m ruff check .
+
+offline-bundle: ## Build an air-gapped install bundle (see docs/OFFLINE_INSTALL.md)
+	@bash scripts/make_offline_bundle.sh $(ARGS)
 
 clean: ## Remove caches and build output
 	rm -rf .pytest_cache .ruff_cache __pycache__ backend/__pycache__ \

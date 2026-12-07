@@ -147,6 +147,27 @@ inside the install.
 Already have [pipx](https://pipx.pypa.io)? From this folder, `pipx install ".[web]"` does
 exactly the same thing.
 
+### Install without internet (air-gapped)
+
+For a machine with no network access (for example a locked-down lab), build one bundle on a
+machine that has internet, carry it across, and install from it with no PyPI access. The
+single bundle installs on Linux (x86_64 and arm64), Windows (x86_64) and Apple-Silicon macOS.
+
+```bash
+# on a machine WITH internet (macOS or Linux; on Windows use WSL / Git Bash):
+./scripts/make_offline_bundle.sh                  # or: make offline-bundle
+# copy dist-offline/enumgrid-offline-*-universal.tar.gz across, then on the offline machine:
+tar -xzf enumgrid-offline-*-universal.tar.gz && cd enumgrid-offline-*-universal
+./install_offline.sh                              # Linux / macOS
+# Windows:  powershell -ExecutionPolicy Bypass -File .\install_offline.ps1
+```
+
+The bundle carries EnumGrid, every dependency and the prebuilt UI, so the offline machine
+needs only a Python 3.10+ interpreter (no Node.js, no source checkout, no PyPI). The AI
+copilot runs offline too, against a local [Ollama](https://ollama.com) server. See
+[docs/OFFLINE_INSTALL.md](docs/OFFLINE_INSTALL.md) for the coverage matrix (and the Intel-mac
+exception), moving an Ollama model across, optional offline `nmap`, and troubleshooting.
+
 ### Run from a source checkout (development)
 
 ```bash

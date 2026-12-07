@@ -5,6 +5,8 @@ __pycache__/
 .eggs/
 build/
 /dist/
+# Offline install bundles (large build artifacts; see docs/OFFLINE_INSTALL.md)
+/dist-offline/
 .venv/
 venv/
 env/

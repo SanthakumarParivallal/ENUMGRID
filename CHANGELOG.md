@@ -22,6 +22,32 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
 
 ## [Unreleased]
 
+### Added
+
+- Offline, air-gapped installation for every supported operating system.
+  `scripts/make_offline_bundle.sh` (also `make offline-bundle`), run once on a machine
+  with internet, builds a single universal bundle that installs on Linux (x86_64 and
+  arm64), Windows (x86_64) and Apple-Silicon macOS. The EnumGrid wheel is pure Python,
+  so one build serves every operating system; the nine dependencies with compiled code
+  are collected as prebuilt per-platform, per-Python wheels from the one build machine,
+  with no Docker and no target machine. The bundle ships both installers:
+  `scripts/install_offline.sh` for Linux and macOS and `scripts/install_offline.ps1`
+  for Windows, each installing with `pip --no-index` so PyPI is never contacted. It also
+  carries the prebuilt UI and a bootstrap `pip`, so the offline machine needs only a
+  Python 3.10+ interpreter (no Node.js, no source checkout, no `python3-venv` package).
+- The AI copilot runs fully offline against a local Ollama server (its `openai`-SDK
+  path is bundled in the default profile, so no cloud key is needed).
+  `scripts/ollama_offline.sh` moves a pulled model to the air-gapped machine, whose
+  Ollama store is portable across operating systems. All of this is documented in
+  [`docs/OFFLINE_INSTALL.md`](docs/OFFLINE_INSTALL.md).
+
+### Known limitations
+
+- The universal offline bundle does not cover Intel macs (x86_64): `cryptography` and
+  `bcrypt` no longer publish Intel-mac wheels at the versions EnumGrid's security floor
+  requires. Building the bundle on an Intel mac with `--native` compiles those wheels
+  locally (needs the Xcode command-line tools and a Rust toolchain).
+
 ---
 
 ## [2.0.0] - 2026-12-03
