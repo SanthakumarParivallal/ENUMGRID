@@ -22,9 +22,11 @@ entry point, and layers on three web-specific controls:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import ipaddress
 import os
+import secrets
 import sys
 import threading
 import time
@@ -75,6 +77,21 @@ API_TOKEN = os.environ.get("ENUMGRID_API_TOKEN") or None
 # (Effective tokens are resolved at call time so they stay overridable/testable.)
 ADMIN_TOKEN = os.environ.get("ENUMGRID_ADMIN_TOKEN") or None
 VIEWER_TOKEN = os.environ.get("ENUMGRID_VIEWER_TOKEN") or None
+
+# --- password login (operator) --------------------------------------------- #
+# Tokens suit scripts/CI; a human operator logs in with a username + password
+# instead. The password is verified server-side (see check_password) and never
+# stored in the browser: a successful login mints a short-lived *session token*
+# (see issue_session) that the rest of the API accepts exactly like a bearer
+# token (see role_for). Configure with a pre-hashed password (preferred) or a
+# plaintext one (hashed in memory). Any of these counts as "auth configured",
+# so the open localhost dev mode applies only when NOTHING is set.
+ADMIN_USER = (os.environ.get("ENUMGRID_ADMIN_USER") or "admin").strip() or "admin"
+ADMIN_PASSWORD = os.environ.get("ENUMGRID_ADMIN_PASSWORD") or None
+ADMIN_PASSWORD_HASH = os.environ.get("ENUMGRID_ADMIN_PASSWORD_HASH") or None
+SESSION_TTL_S = _env_int("ENUMGRID_SESSION_TTL", 43200)                     # 12 hours
+SESSION_REMEMBER_TTL_S = _env_int("ENUMGRID_SESSION_REMEMBER_TTL", 604800)  # 7 days
+_PBKDF2_ROUNDS = 240_000
 
 # A single process-wide gate on concurrent scans (set once at import).
 scan_semaphore = asyncio.Semaphore(MAX_CONCURRENT_SCANS)
@@ -140,7 +157,7 @@ def role_for(token: str | None, authorization: str | None) -> str | None:
     """
     admin = ADMIN_TOKEN or API_TOKEN
     viewer = VIEWER_TOKEN
-    if not (admin or viewer):
+    if not (admin or viewer or _password_configured()):
         return "admin"  # no auth configured → open dev mode
     provided = _provided(token, authorization)
     if not provided:
@@ -151,11 +168,21 @@ def role_for(token: str | None, authorization: str | None) -> str | None:
         return "admin"
     if viewer and hmac.compare_digest(provided, viewer):
         return "viewer"
-    return None
+    # A session token minted by the password login (see issue_session) carries
+    # its own role and is accepted here just like a configured bearer token.
+    return session_role(provided)
+
+
+def auth_required() -> bool:
+    """True when any credential is configured: an admin/legacy/viewer token OR a
+    password login. This is the single source of truth for "is a login needed",
+    reported to the dashboard by ``GET /api/auth/status``.
+    """
+    return bool(ADMIN_TOKEN or API_TOKEN or VIEWER_TOKEN or _password_configured())
 
 
 def open_mode() -> bool:
-    """True when NO auth token is configured (the zero-config 'open' dev mode).
+    """True when NO credential is configured (the zero-config 'open' dev mode).
 
     In this mode :func:`role_for` grants admin to everyone, which is only safe for
     *local* clients, so the app-level access guard (see ``app.py``) therefore
@@ -163,7 +190,7 @@ def open_mode() -> bool:
     Docker ``--network host`` deployment) can never expose the scanner to the LAN
     without an explicit token.
     """
-    return not (ADMIN_TOKEN or API_TOKEN or VIEWER_TOKEN)
+    return not auth_required()
 
 
 # Hostnames that denote a same-machine client. "testclient"/"testserver" are
@@ -342,3 +369,113 @@ def reset_auth_throttle() -> None:
     with _auth_lock:
         _auth_failures.clear()
         _auth_lockouts.clear()
+
+
+# --------------------------------------------------------------------------- #
+# Password login + in-memory sessions.
+#
+# A human operator logs in with ADMIN_USER + password; this verifies it and
+# issues a session token the API then accepts via role_for. Passwords are hashed
+# with stdlib PBKDF2-HMAC-SHA256 (no third-party crypto dependency). Sessions
+# live in process memory, like the throttle state: they clear on restart, which
+# keeps secrets off disk and is fine for a single-node tool.
+#
+# Generate a password hash for ENUMGRID_ADMIN_PASSWORD_HASH with:
+#     python security.py            (prompts, prints the hash)
+# --------------------------------------------------------------------------- #
+_sessions: dict[str, tuple[str, float]] = {}  # session token -> (role, monotonic expiry)
+_sessions_lock = threading.Lock()
+
+
+def hash_password(password: str, *, rounds: int = _PBKDF2_ROUNDS, salt: bytes | None = None) -> str:
+    """Hash a password as ``pbkdf2_sha256$rounds$salt_hex$hash_hex`` (stdlib only)."""
+    salt = secrets.token_bytes(16) if salt is None else salt
+    dk = hashlib.pbkdf2_hmac("sha256", (password or "").encode("utf-8"), salt, rounds)
+    return f"pbkdf2_sha256${rounds}${salt.hex()}${dk.hex()}"
+
+
+def verify_password(password: str, encoded: str | None) -> bool:
+    """Constant-time check of ``password`` against a :func:`hash_password` string.
+
+    Returns False (never raises) for a missing or malformed hash, so a bad
+    ENUMGRID_ADMIN_PASSWORD_HASH fails closed rather than crashing the login.
+    """
+    parts = (encoded or "").split("$")
+    if len(parts) != 4 or parts[0] != "pbkdf2_sha256":
+        return False
+    try:
+        rounds = int(parts[1])
+        salt = bytes.fromhex(parts[2])
+        expected = bytes.fromhex(parts[3])
+    except ValueError:
+        return False
+    dk = hashlib.pbkdf2_hmac("sha256", (password or "").encode("utf-8"), salt, rounds)
+    return hmac.compare_digest(dk, expected)
+
+
+def _password_configured() -> bool:
+    """True when a password login is enabled (a hash or a plaintext password)."""
+    return bool(ADMIN_PASSWORD_HASH or ADMIN_PASSWORD)
+
+
+def check_password(username: str | None, password: str | None) -> bool:
+    """Verify an operator username + password (constant-time). False if login off.
+
+    Both the username and password checks are computed before combining, so the
+    response time does not reveal which half was wrong.
+    """
+    if not _password_configured():
+        return False
+    user_ok = hmac.compare_digest((username or "").strip(), ADMIN_USER)
+    if ADMIN_PASSWORD_HASH:
+        pass_ok = verify_password(password or "", ADMIN_PASSWORD_HASH)
+    else:
+        pass_ok = hmac.compare_digest(password or "", ADMIN_PASSWORD or "")
+    return user_ok and pass_ok
+
+
+def issue_session(role: str, *, ttl: float | None = None, now: float | None = None) -> tuple[str, int]:
+    """Mint a session token for ``role`` and return ``(token, ttl_seconds)``."""
+    now = time.monotonic() if now is None else now
+    ttl = SESSION_TTL_S if ttl is None else ttl
+    tok = secrets.token_urlsafe(32)
+    with _sessions_lock:
+        _sessions[tok] = (role, now + ttl)
+    return tok, int(ttl)
+
+
+def session_role(token: str | None, now: float | None = None) -> str | None:
+    """Role for a valid, unexpired session token, else None. Expired ones purge."""
+    if not token:
+        return None
+    now = time.monotonic() if now is None else now
+    with _sessions_lock:
+        entry = _sessions.get(token)
+        if entry is None:
+            return None
+        role, expiry = entry
+        if now >= expiry:
+            _sessions.pop(token, None)
+            return None
+        return role
+
+
+def revoke_session(token: str | None) -> bool:
+    """Invalidate a session token (logout). True if a live session was removed."""
+    if not token:
+        return False
+    with _sessions_lock:
+        return _sessions.pop(token, None) is not None
+
+
+def reset_sessions() -> None:
+    """Clear all sessions (used by tests; harmless in production)."""
+    with _sessions_lock:
+        _sessions.clear()
+
+
+if __name__ == "__main__":  # pragma: no cover
+    import getpass
+
+    _pw = sys.argv[1] if len(sys.argv) > 1 else getpass.getpass("Password: ")
+    print(hash_password(_pw))

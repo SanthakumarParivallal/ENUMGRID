@@ -27,6 +27,7 @@ import { authFetch, useApiToken } from './lib/auth.js';
 import { privMeta, rawScanAvailable, canOfferElevation } from './lib/privilege.js';
 import { useFocusTrap } from './lib/useFocusTrap.js';
 import { useToast } from './lib/toast.jsx';
+import { useAuth } from './AuthGate.jsx';
 import CopilotLayer from './CopilotPanel.jsx';
 import { SHORTCUTS, isEditableTarget } from './lib/shortcuts.js';
 import { filterCommands } from './lib/commandFilter.js';
@@ -803,6 +804,7 @@ function ExportMenu({ disabled, btnBase }) {
 
 function SettingsMenu({ btnBase }) {
   const { theme, toggleTheme } = usePreferences();
+  const auth = useAuth();
   const [open, setOpen] = useState(false);
   useEscapeToClose(open, useCallback(() => setOpen(false), []));
   const row = 'flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-xs';
@@ -866,6 +868,20 @@ function SettingsMenu({ btnBase }) {
               <span className="flex items-center gap-1.5"><Icon.Terminal className="h-3.5 w-3.5" /> Keyboard shortcuts</span>
               <kbd className="rounded border border-slate-600 bg-steel-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">?</kbd>
             </button>
+            {auth.authRequired && (
+              <>
+                <div className="my-2 border-t border-slate-700/60" />
+                <div className="flex items-center justify-between px-2 pb-1 text-[10px] text-slate-500">
+                  <span>Signed in as <span className="font-semibold text-slate-300">{auth.username || auth.role || 'operator'}</span></span>
+                </div>
+                <button
+                  onClick={() => { setOpen(false); window.dispatchEvent(new Event('eg:logout')); }}
+                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-crimson-glow outline-none transition hover:bg-crimson/10 focus-visible:ring-2 focus-visible:ring-sky-400"
+                >
+                  <span className="flex items-center gap-1.5"><Icon.Power className="h-3.5 w-3.5" /> Sign out</span>
+                </button>
+              </>
+            )}
           </div>
         </>
       )}
@@ -1129,27 +1145,31 @@ function KpiStrip() {
     { label: 'Open Ports', value: stats.openPorts, sub: 'reachable', accent: 'amber', Ico: Icon.Activity },
     { label: 'Services', value: stats.services, sub: 'identified', accent: 'slate', Ico: Icon.Cpu },
     { label: 'Vulnerabilities', value: stats.vulns, sub: 'CVE findings', accent: stats.vulns ? 'crimson' : 'slate', Ico: Icon.Bug },
-    { label: 'Critical', value: stats.critical, sub: 'need attention', accent: stats.critical ? 'crimson' : 'slate', Ico: Icon.Alert },
+    { label: 'Critical', value: stats.critical, sub: 'need attention', accent: stats.critical ? 'crimson' : 'slate', Ico: Icon.Alert, danger: true },
   ];
   const accentText = { matrix: 'text-matrix', amber: 'text-amber', crimson: 'text-crimson', slate: 'text-slate-200' };
   const accentIco = { matrix: 'text-matrix', amber: 'text-amber', crimson: 'text-crimson', slate: 'text-slate-500' };
-  const accentBar = { matrix: 'from-matrix/70', amber: 'from-amber/70', crimson: 'from-crimson/70', slate: 'from-slate-600/60' };
+  const accentBar = { matrix: 'from-matrix', amber: 'from-amber', crimson: 'from-crimson', slate: 'from-slate-600/70' };
 
   return (
     <div className="grid shrink-0 grid-cols-2 gap-2.5 px-3 pt-3 sm:px-4 md:grid-cols-3 xl:grid-cols-5">
-      {cells.map((c) => (
-        <div key={c.label} className="eg-kpi px-3.5 py-3">
-          <div className={`absolute inset-x-0 top-0 h-px bg-gradient-to-r ${accentBar[c.accent]} to-transparent`} />
-          <div className="flex items-start justify-between">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{c.label}</span>
-            <c.Ico className={`h-4 w-4 ${accentIco[c.accent]}`} />
+      {cells.map((c) => {
+        const alert = c.danger && c.value > 0;
+        const subClass = alert ? 'text-crimson-glow' : 'text-slate-500';
+        return (
+          <div key={c.label} className={`eg-kpi px-3.5 py-3 ${alert ? 'ring-1 ring-crimson/40' : ''}`}>
+            <div className={`absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r ${accentBar[c.accent]} to-transparent`} />
+            <div className="flex items-start justify-between">
+              <span className={`text-[10px] font-semibold uppercase tracking-wider ${subClass}`}>{c.label}</span>
+              <c.Ico className={`h-4 w-4 ${accentIco[c.accent]}`} />
+            </div>
+            <div className={`mt-1.5 font-mono text-[32px] font-bold tabular-nums leading-none ${accentText[c.accent]}`}>
+              {String(c.value).padStart(2, '0')}
+            </div>
+            <div className={`mt-1 font-mono text-[10px] ${subClass}`}>{c.sub}</div>
           </div>
-          <div className={`mt-1.5 font-mono text-3xl font-bold tabular-nums leading-none ${accentText[c.accent]}`}>
-            {String(c.value).padStart(2, '0')}
-          </div>
-          <div className="mt-1 font-mono text-[10px] text-slate-500">{c.sub}</div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -1586,8 +1606,13 @@ function FilterToolbar({
         )}
       </label>
 
-      {/* view toggle */}
-      <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-steel-900 p-0.5">
+      {/* view toggle: a segmented control with a sliding active indicator */}
+      <div className="relative flex items-center rounded-lg border border-slate-700 bg-steel-900 p-0.5">
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-0.5 left-0.5 w-[92px] rounded-md bg-amber/15 ring-1 ring-amber/40 transition-transform duration-200"
+          style={{ transform: view === 'table' ? 'translateX(0)' : 'translateX(92px)' }}
+        />
         {[
           { key: 'table', label: 'Matrix', Ico: Icon.Layers },
           { key: 'map', label: 'Topology', Ico: Icon.Radar },
@@ -1597,12 +1622,12 @@ function FilterToolbar({
             onClick={() => setView(key)}
             aria-label={`${label} view`}
             aria-pressed={view === key}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-              view === key ? 'bg-amber/15 text-amber' : 'text-slate-400 hover:text-slate-200'
+            className={`relative z-10 inline-flex w-[92px] items-center justify-center gap-1.5 rounded-md py-1 text-[11px] font-semibold transition ${
+              view === key ? 'text-amber' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Ico className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{label}</span>
+            {label}
           </button>
         ))}
       </div>
@@ -1654,8 +1679,10 @@ function FilterToolbar({
         )}
       </div>
 
-      <div className="ml-auto font-mono text-xs text-slate-500">
-        <span className="text-slate-200">{shown}</span> / {total} hosts
+      <div className="ml-auto flex items-baseline gap-1 rounded-lg border border-slate-700 bg-steel-900 px-2.5 py-1.5">
+        <span className="font-mono text-sm font-bold text-matrix">{shown}</span>
+        <span className="font-mono text-xs text-slate-500">/ {total}</span>
+        <span className="ml-0.5 text-[11px] text-slate-500">hosts</span>
       </div>
     </div>
   );
@@ -1936,7 +1963,7 @@ const AssetRow = memo(function AssetRow({ host, expanded, onToggle, template }) 
         onClick={() => onToggle(host.ip)}
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onToggle(host.ip))}
         style={{ gridTemplateColumns: template }}
-        className={`${GRID_COLS} eg-grid-row cursor-pointer px-2 py-2.5 text-sm outline-none transition hover:bg-steel-800/60 focus-visible:bg-steel-800 focus-visible:ring-1 focus-visible:ring-amber/60 ${expanded ? 'bg-steel-800/40' : ''}`}
+        className={`${GRID_COLS} eg-grid-row cursor-pointer border-l-2 px-2 py-2.5 text-sm outline-none transition hover:bg-steel-800/60 focus-visible:bg-steel-800 focus-visible:ring-1 focus-visible:ring-amber/60 ${crit > 0 ? 'border-crimson' : 'border-transparent'} ${expanded ? 'bg-steel-800/40' : ''}`}
       >
         <span className="flex justify-center text-slate-500"><Icon.Chevron className={`h-4 w-4 transition-transform ${expanded ? 'rotate-90 text-amber' : ''}`} /></span>
         <span className="flex justify-center"><StatusDot status={host.status} /></span>
@@ -2442,16 +2469,41 @@ function ScanConfigPanel() {
     scanPorts, setScanPorts, capability, canRaw, scanAll, hosts,
   } = useScan();
   const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const entries = Object.entries(profiles || {});
   const sel = profiles[scanProfile] || {};
   const upCount = hosts.filter((h) => h.status === HostStatus.UP).length;
-  const field = 'rounded-lg border border-slate-700 bg-steel-900 px-2 py-1 font-mono text-slate-200 outline-none transition focus:border-amber/60';
+  const inputCls = 'w-full rounded-lg border border-slate-700 bg-steel-900 px-3 py-2 font-mono text-sm text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-amber/60';
 
   const scriptSet = new Set((scanScripts || '').split(',').map((s) => s.trim()).filter(Boolean));
   const toggleScript = (name) => {
     const next = new Set(scriptSet);
     next.has(name) ? next.delete(name) : next.add(name);
     setScanScripts([...next].join(','));
+  };
+  // Toggle a whole NSE group at once: if every script in it is already on, turn
+  // them all off, otherwise turn them all on.
+  const togglePreset = (group) => {
+    const next = new Set(scriptSet);
+    const all = group.scripts.every((s) => next.has(s));
+    group.scripts.forEach((s) => (all ? next.delete(s) : next.add(s)));
+    setScanScripts([...next].join(','));
+  };
+  // The exact command string, for the Copy button (matches the rendered preview).
+  const cmdText =
+    `nmap ${sel.effective_args || sel.args || ''}` +
+    (scriptSet.size ? ` --script ${[...scriptSet].join(',')}` : '') +
+    (scanPorts ? ` -p ${scanPorts}` : '') +
+    (canRaw && sel.args && !/-A|-sS|-sU/.test(sel.args) ? ' -O' : '') +
+    ' <host>';
+  const copyCmd = () => {
+    try {
+      navigator.clipboard?.writeText(cmdText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1200);
+    } catch {
+      /* clipboard blocked; non-fatal */
+    }
   };
 
   return (
@@ -2481,30 +2533,44 @@ function ScanConfigPanel() {
       )}
 
       {open && entries.length > 0 && (
-        <div className="eg-drawer mt-2 space-y-2.5 rounded-lg border border-slate-700/70 bg-steel-900/60 p-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1.5 font-semibold uppercase tracking-widest text-amber"><Icon.Cpu className="h-3.5 w-3.5" /> Profile</span>
-            <select value={scanProfile} onChange={(e) => setScanProfile(e.target.value)} aria-label="Nmap scan profile" title="Scan profile, which changes the actual nmap command" className={field}>
-              {entries.map(([key, p]) => <option key={key} value={key}>{p.label}</option>)}
-            </select>
+        <div className="eg-drawer mt-2 space-y-4 rounded-xl border border-slate-700/70 bg-steel-900/60 p-4 text-xs">
+          {/* Profile + run */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <label htmlFor="eg-profile" className="mb-1.5 block text-[10px] font-semibold uppercase tracking-widest text-slate-500">Profile</label>
+              <div className="relative">
+                <select id="eg-profile" value={scanProfile} onChange={(e) => setScanProfile(e.target.value)} aria-label="Nmap scan profile" title="Scan profile, which changes the actual nmap command" className="w-full appearance-none rounded-lg border border-slate-700 bg-steel-900 py-2.5 pl-3 pr-9 text-sm font-semibold text-slate-200 outline-none transition hover:border-slate-500 focus:border-amber/60">
+                  {entries.map(([key, p]) => <option key={key} value={key}>{p.label}</option>)}
+                </select>
+                <Icon.ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              </div>
+              {sel.desc && <p className="mt-1.5 leading-relaxed text-slate-500">{sel.desc}</p>}
+            </div>
             <button
               onClick={() => scanAll(true)}
               disabled={!upCount}
               title="Run this nmap profile against every live host (re-scans even already-scanned hosts)"
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold transition ${upCount ? 'border-matrix bg-matrix/15 text-matrix hover:bg-matrix/25' : 'cursor-not-allowed border-slate-700 bg-steel-900 text-slate-600'}`}
+              className={`inline-flex h-[42px] shrink-0 items-center justify-center gap-2 rounded-lg px-5 text-sm font-bold transition ${upCount ? 'bg-matrix text-steel-950 shadow-glow-matrix hover:bg-matrix/90 active:scale-[0.98]' : 'cursor-not-allowed border border-slate-700 bg-steel-900 text-slate-600'}`}
             >
-              <Icon.Play className="h-3 w-3" /> Run Nmap Scan{upCount ? ` (${upCount})` : ''}
+              <Icon.Play className="h-4 w-4" /> Run scan
+              {upCount > 0 && <span className="rounded-md bg-black/20 px-1.5 py-0.5 font-mono text-[11px]">{upCount} up</span>}
             </button>
-            <span className="hidden text-slate-500 lg:inline">{sel.desc}</span>
           </div>
 
+          {/* Command that runs */}
           {sel.args && (
-            <div className="space-y-1">
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-500">Command that runs</span>
+                <button onClick={copyCmd} className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 px-2 py-1 text-[10px] font-semibold text-slate-400 transition hover:border-slate-500 hover:text-slate-200">
+                  <Icon.Copy className="h-3 w-3" /> {copied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
               {/* `effective_args` is what nmap is really invoked with on this
                   backend. It differs from the declared `args` whenever a
                   root-only profile is auto-adapted. Printing `args` here would
                   show a -sS/-sU/-A command that never runs. */}
-              <div className="overflow-x-auto whitespace-nowrap rounded-lg border border-slate-800 bg-steel-950/70 px-2.5 py-1.5 font-mono text-[10px] text-slate-500">
+              <div className="overflow-x-auto whitespace-nowrap rounded-lg border border-slate-800 bg-steel-950/70 px-3 py-2.5 font-mono text-[11px] leading-relaxed">
                 <span className="text-slate-600">$</span> nmap <span className="text-slate-300">{sel.effective_args || sel.args}</span>
                 {scriptSet.size > 0 && <span className="text-amber"> --script {[...scriptSet].join(',')}</span>}
                 {scanPorts && <span className="text-amber"> -p {scanPorts}</span>}
@@ -2512,7 +2578,7 @@ function ScanConfigPanel() {
                 <span className="text-slate-600"> &lt;host&gt;</span>
               </div>
               {sel.adapt_note && (
-                <div className="flex items-start gap-1.5 px-0.5 text-[10px] leading-relaxed text-amber/90">
+                <div className="mt-1.5 flex items-start gap-1.5 px-0.5 text-[10px] leading-relaxed text-amber/90">
                   <Icon.Info className="mt-px h-3 w-3 shrink-0" />
                   <span>Running unprivileged, auto-adapted from <code className="font-mono text-slate-400">{sel.args}</code>: {sel.adapt_note}.</span>
                 </div>
@@ -2520,31 +2586,65 @@ function ScanConfigPanel() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <input value={scanScripts} onChange={(e) => setScanScripts(e.target.value)} placeholder="extra NSE scripts, e.g. http-title,ssl-cert" spellCheck={false} aria-label="Extra NSE scripts (comma-separated)" title="Comma-separated NSE script names/categories (intrusive ones blocked server-side)" className={`${field} w-full sm:min-w-[170px] sm:flex-1`} />
-            <input value={scanPorts} onChange={(e) => setScanPorts(e.target.value)} placeholder="ports, e.g. 1-1024,3389" spellCheck={false} aria-label="Port spec" title="Explicit port spec" className={`${field} w-full sm:w-40`} />
+          {/* Ports + extra scripts */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="eg-ports" className="mb-1.5 block text-[10px] font-semibold uppercase tracking-widest text-slate-500">Ports</label>
+              <input id="eg-ports" value={scanPorts} onChange={(e) => setScanPorts(e.target.value)} placeholder="default (top 1000)" spellCheck={false} aria-label="Port spec" title="Explicit port spec" className={inputCls} />
+              <p className="mt-1 text-[11px] text-slate-500">e.g. 1-1024,3389</p>
+            </div>
+            <div>
+              <label htmlFor="eg-extra" className="mb-1.5 block text-[10px] font-semibold uppercase tracking-widest text-slate-500">Extra scripts</label>
+              <input id="eg-extra" value={scanScripts} onChange={(e) => setScanScripts(e.target.value)} placeholder="add any NSE script by name" spellCheck={false} aria-label="Extra NSE scripts (comma-separated)" title="Comma-separated NSE script names/categories (intrusive ones blocked server-side)" className={inputCls} />
+              <p className="mt-1 text-[11px] text-slate-500">comma-separated; intrusive ones blocked</p>
+            </div>
           </div>
 
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-500">add NSE</span>
+          {/* NSE scripts: presets + per-category cards */}
+          <div className="rounded-xl border border-slate-700/70 bg-steel-950/40 p-3.5">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-300">NSE scripts</span>
+              <span className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${scriptSet.size ? 'border-amber/40 bg-amber/10 text-amber' : 'border-slate-700 bg-steel-900 text-slate-500'}`}>{scriptSet.size} selected</span>
               {scriptSet.size > 0 && (
-                <button onClick={() => [...scriptSet].forEach((s) => toggleScript(s))} className="rounded border border-slate-700 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 transition hover:border-crimson/60 hover:text-crimson-glow">clear {scriptSet.size}</button>
+                <button onClick={() => setScanScripts('')} className="ml-auto rounded-md border border-slate-700 px-2 py-0.5 text-[10px] font-semibold text-slate-400 transition hover:border-crimson/60 hover:text-crimson-glow">Clear all</button>
               )}
             </div>
-            {SCRIPT_GROUPS.map((group) => (
-              <div key={group.label} className="flex flex-wrap items-center gap-1">
-                <span className="mr-1 w-[88px] shrink-0 text-right text-[9px] font-semibold uppercase tracking-wider text-slate-600">{group.label}</span>
-                {group.scripts.map((s) => {
-                  const on = scriptSet.has(s);
+            <div className="mb-3">
+              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-widest text-slate-500">Quick presets</p>
+              <div className="flex flex-wrap gap-2">
+                {SCRIPT_GROUPS.map((group) => {
+                  const all = group.scripts.every((s) => scriptSet.has(s));
                   return (
-                    <button key={s} onClick={() => toggleScript(s)} className={`rounded border px-1.5 py-0.5 font-mono text-[10px] transition ${on ? 'border-amber bg-amber/15 text-amber' : 'border-slate-700 bg-steel-900 text-slate-400 hover:border-slate-500 hover:text-slate-200'}`}>
-                      {on ? '✓ ' : '+ '}{s}
+                    <button key={group.label} onClick={() => togglePreset(group)} title={`Toggle all ${group.label} scripts`} className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${all ? 'border-amber bg-amber/15 text-amber' : 'border-slate-700 bg-steel-900 text-slate-300 hover:border-slate-500 hover:text-slate-100'}`}>
+                      {group.label}
                     </button>
                   );
                 })}
               </div>
-            ))}
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {SCRIPT_GROUPS.map((group) => {
+                const c = group.scripts.filter((s) => scriptSet.has(s)).length;
+                return (
+                  <div key={group.label} className="rounded-lg border border-slate-700/60 bg-steel-900/60 p-2.5">
+                    <div className="mb-2 flex items-center gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-300">{group.label}</span>
+                      <span className={`ml-auto font-mono text-[10px] tabular-nums ${c ? 'text-amber' : 'text-slate-500'}`}>{c}/{group.scripts.length}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {group.scripts.map((s) => {
+                        const on = scriptSet.has(s);
+                        return (
+                          <button key={s} onClick={() => toggleScript(s)} className={`rounded-md border px-2 py-1 font-mono text-[11px] transition ${on ? 'border-amber bg-amber/15 text-amber' : 'border-slate-700 bg-steel-900 text-slate-500 hover:border-slate-500 hover:text-slate-200'}`}>
+                            {on ? '✓ ' : '+ '}{s}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

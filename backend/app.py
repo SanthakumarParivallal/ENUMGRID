@@ -510,6 +510,72 @@ def privilege_drop(
     return status
 
 
+# --------------------------------------------------------------------------- #
+# Authentication: operator password login -> session token (see security.py).
+# --------------------------------------------------------------------------- #
+@app.get("/api/auth/status")
+def auth_status(
+    token: str | None = Query(None),
+    authorization: str | None = Header(None),
+) -> dict:
+    """Whether a login is required, and whether this caller is authenticated.
+
+    The login screen calls this first. In open (zero-config) mode it reports
+    auth_required=false and the dashboard loads straight away; once a password or
+    token is configured it reports auth_required=true, and the caller must present
+    a valid session token (from POST /api/auth/login) or a configured API token.
+    """
+    role = security.role_for(token, authorization)
+    return {
+        "auth_required": security.auth_required(),
+        "authenticated": role is not None,
+        "role": role,
+        "username": security.ADMIN_USER if security._password_configured() else None,
+        "password_login": security._password_configured(),
+        "token_login": bool(security.ADMIN_TOKEN or security.API_TOKEN or security.VIEWER_TOKEN),
+    }
+
+
+@app.post("/api/auth/login")
+def auth_login(payload: dict = Body(...)) -> JSONResponse:
+    """Verify an operator username + password and mint a short-lived session token.
+
+    On success the browser stores the returned token and sends it as a bearer on
+    every request (role_for accepts it). A wrong password returns 401, which the
+    brute-force middleware counts toward a per-IP lockout. The password is never
+    logged (only the pass/fail outcome is audited) and never echoed back.
+    """
+    username = payload.get("username")
+    password = payload.get("password")
+    remember = bool(payload.get("remember"))
+    if username is not None and not isinstance(username, str):
+        raise HTTPException(status_code=422, detail="username must be a string")
+    if not isinstance(password, str):
+        raise HTTPException(status_code=422, detail="password must be a string")
+    if not security._password_configured():
+        raise HTTPException(status_code=400, detail="password login is not configured")
+    if not security.check_password(username, password):
+        audit.record("auth_login", ok=False)
+        raise HTTPException(status_code=401, detail="invalid username or password")
+    ttl = security.SESSION_REMEMBER_TTL_S if remember else security.SESSION_TTL_S
+    tok, ttl_s = security.issue_session("admin", ttl=ttl)
+    audit.record("auth_login", ok=True)
+    return JSONResponse(
+        {"token": tok, "role": "admin", "username": security.ADMIN_USER, "expires_in": ttl_s}
+    )
+
+
+@app.post("/api/auth/logout")
+def auth_logout(
+    token: str | None = Query(None),
+    authorization: str | None = Header(None),
+) -> dict:
+    """Invalidate the caller's session token (log out). Idempotent."""
+    revoked = security.revoke_session(security._provided(token, authorization))
+    audit.record("auth_logout", ok=revoked)
+    return {"ok": True, "revoked": revoked}
+
+
 @app.get("/api/settings/nvd")
 def nvd_settings() -> dict:
     """Current NVD/CVE intelligence status, for the dashboard's settings panel."""

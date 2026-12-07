@@ -564,6 +564,11 @@ captured with.
   link-local, reserved and public space are hard-refused.
 - **No argument injection.** The nmap argv is built from validated tokens (target, ports,
   scripts), never a shell string, and intrusive NSE categories are refused by default.
+- **Operator sign-in.** Set `ENUMGRID_ADMIN_PASSWORD` (or a `ENUMGRID_ADMIN_PASSWORD_HASH`
+  from `python -m security`) and the web cockpit shows a login screen: the password is
+  verified server-side (pbkdf2) and exchanged for a short-lived session token, so logout and
+  expiry work. A pre-shared API token still works as an alternative channel. With nothing
+  configured the API stays in open, loopback-only mode (zero-config localhost dev).
 - **RBAC and brute-force throttle.** Constant-time token compare, with per-IP auth lockout
   and backoff.
 - **Secrets stay secret.** The NVD and API keys and any sudo password are owner-only

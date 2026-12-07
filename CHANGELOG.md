@@ -24,6 +24,20 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
 
 ### Added
 
+- Operator sign-in for the web cockpit. Setting `ENUMGRID_ADMIN_PASSWORD` (plaintext for a
+  quick local run) or `ENUMGRID_ADMIN_PASSWORD_HASH` (a pbkdf2_sha256 hash from
+  `python -m security`, recommended in production) turns on a login screen. The browser posts
+  the username and password to the new `POST /api/auth/login`, which verifies them
+  constant-time and mints a short-lived, in-memory session token; `POST /api/auth/logout`
+  revokes it, and it expires on its own (`ENUMGRID_SESSION_TTL`, default 12 hours, or
+  `ENUMGRID_SESSION_REMEMBER_TTL`, 7 days, with "trust this device"). `GET /api/auth/status`
+  tells the UI whether a login is required and who is signed in. A pre-shared API token still
+  works as an alternative sign-in channel, and with nothing configured the API stays in open,
+  loopback-only mode, so the zero-config localhost experience is unchanged. The gate sits
+  above the dashboard's data layer, so a protected deployment shows the form instead of a wall
+  of 401s. The new backend endpoints and the password and session helpers are held to the
+  project's 100% backend coverage gate; both the dark and light themes of the screen are
+  verified in the browser.
 - Offline, air-gapped installation for every supported operating system.
   `scripts/make_offline_bundle.sh` (also `make offline-bundle`), run once on a machine
   with internet, builds a single universal bundle that installs on Linux (x86_64 and
@@ -40,6 +54,19 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
   `scripts/ollama_offline.sh` moves a pulled model to the air-gapped machine, whose
   Ollama store is portable across operating systems. All of this is documented in
   [`docs/OFFLINE_INSTALL.md`](docs/OFFLINE_INSTALL.md).
+
+### Changed
+
+- Reworked the scan configuration panel into a clearer layout: a full-width profile
+  selector with its description, a dedicated "command that runs" block with a one-click
+  Copy, separate Ports and Extra scripts inputs with inline hints, and an NSE section with
+  quick presets (toggle a whole script group at once) and per-category cards that show how
+  many of each group's scripts are selected. The exact nmap command and the selections it
+  reflects are unchanged; only the presentation is new.
+- Polished the KPI tiles (stronger accent bars, larger figures, and a clear emphasis on the
+  Critical tile when it is non-zero), gave the matrix/topology view switch a sliding
+  indicator and the host count its own pill, and added a left edge marker to host rows that
+  carry a critical finding. These are presentation-only; the data and controls are the same.
 
 ### Known limitations
 
