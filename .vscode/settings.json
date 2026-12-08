@@ -1,0 +1,19 @@
+{
+  // EnumGrid's web cockpit is built with Tailwind CSS v4. VS Code's built-in CSS
+  // validator does not understand Tailwind, so it reports false positives:
+  //
+  //   * In the source (frontend/src/index.css) it does not recognise the v4
+  //     at-rules "@import 'tailwindcss'" and "@config '../tailwind.config.js'".
+  //   * In the generated, minified bundle (frontend/dist/assets/index-*.css) it
+  //     flags intentional, valid Tailwind output, e.g. propertyIgnoredDueToDisplay
+  //     on the preflight reset "img,svg,...{vertical-align:middle;display:block}"
+  //     and vendorPrefix on Tailwind's "-webkit-*" properties.
+  //
+  // That bundle is produced by "npm run build" and is never hand-edited, so the
+  // warnings are noise. The authoritative CSS checks are the Tailwind/Vite build
+  // and the browser. Turning the built-in validator off keeps the Problems panel
+  // accurate. (.vscode/ is gitignored in this repo, so this is a local setting.)
+  "css.validate": false,
+  "scss.validate": false,
+  "less.validate": false
+}
