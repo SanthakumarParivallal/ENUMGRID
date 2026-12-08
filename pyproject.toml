@@ -110,18 +110,26 @@ select = [
     "I",    # import sorting (isort)
 ]
 
-# Bandit (SAST). The skips below are *reviewed and accepted*, with rationale:
+# Bandit (SAST). SAST targets shipped code, so the test suite is excluded via
+# exclude_dirs below: test fixtures intentionally carry fake credentials (B105
+# hardcoded_password_string, e.g. new_password="newpassw0rd") and asserts (B101)
+# that are not security findings. Excluding the tests keeps B105 fully active on
+# shipped code, where a hardcoded password would be a real bug.
+# The skips below are *reviewed and accepted* for shipped code, with rationale:
 #   B404/B603/B607: a network-enumeration tool must shell out to ping/arp/ndp/
 #     nmap. Every call uses list-form args (never shell=True), and the only
 #     externally-influenced value (the scan target) is validated by
 #     ScopeValidator / the anti-injection regex before it can reach a command.
 #   B110:            a few deliberately best-effort try/except/pass blocks
 #     (mDNS, history persistence) that must never break a scan.
-#   B101/B104:       asserts and the "0.0.0.0" target string appear only in the
-#     test suite, not in shipped code.
+#   B104:            "0.0.0.0" appears in shipped code only as a gateway-address
+#     comparison (discovery.py) and documented Docker bind notes, never as a real
+#     bind-all default (the server binds 127.0.0.1 unless explicitly overridden).
+#   B101:            kept belt-and-suspenders; shipped code uses no bare asserts.
 # The two genuine findings (B310 OUI download, B608 SQL) are fixed inline with
 # justified `# nosec` markers, so medium/high issues elsewhere still fail CI.
 [tool.bandit]
+exclude_dirs = ["*/tests/*"]
 skips = ["B101", "B104", "B110", "B404", "B603", "B607"]
 
 [tool.coverage.run]
