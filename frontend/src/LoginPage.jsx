@@ -75,6 +75,70 @@ function RadarMotif() {
   );
 }
 
+/** Layered "radar scope" backdrop behind the sign-in card (decorative only).
+ *  It reuses the cockpit's own ambient aurora so the login matches the app,
+ *  then stacks a masked blueprint grid, concentric range rings and a slow sweep
+ *  for depth. Every colour is a themed CSS variable, so it adapts to light and
+ *  dark without a second definition. */
+function LoginBackdrop() {
+  const RINGS = [1280, 940, 640, 380];
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+      {/* cockpit ambient aurora (amber / matrix / blue glows, themed) */}
+      <div className="eg-aurora" />
+
+      {/* concentric range rings + a slow sweep, centred behind the card */}
+      <div className="absolute left-1/2 top-[46%] -translate-x-1/2 -translate-y-1/2">
+        {RINGS.map((d) => (
+          <div
+            key={d}
+            className="absolute rounded-full border"
+            style={{
+              width: d,
+              height: d,
+              left: -d / 2,
+              top: -d / 2,
+              borderColor: 'rgb(var(--accent-matrix) / 0.09)',
+            }}
+          />
+        ))}
+        <div
+          className="absolute animate-radar rounded-full motion-reduce:animate-none"
+          style={{
+            width: 1280,
+            height: 1280,
+            left: -640,
+            top: -640,
+            background:
+              'conic-gradient(from 0deg, transparent 0deg, transparent 296deg, rgb(var(--accent-matrix) / 0.16) 350deg, transparent 360deg)',
+            maskImage: 'radial-gradient(circle, #000 0%, #000 50%, transparent 60%)',
+            WebkitMaskImage: 'radial-gradient(circle, #000 0%, #000 50%, transparent 60%)',
+          }}
+        />
+      </div>
+
+      {/* warm spotlight lifting the card off the field */}
+      <div
+        className="absolute left-1/2 top-[46%] h-[620px] w-[1040px] -translate-x-1/2 -translate-y-1/2"
+        style={{
+          background:
+            'radial-gradient(58% 58% at 50% 50%, rgb(var(--accent-amber) / 0.07), transparent 70%)',
+        }}
+      />
+
+      {/* edge vignette tinted with the app background, so it darkens on dark and
+          stays gentle on paper */}
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(125% 125% at 50% 44%, transparent 54%, rgb(var(--steel-950) / 0.88) 100%)',
+        }}
+      />
+    </div>
+  );
+}
+
 const FEATURES = [
   'Angry-IP-style discovery with nmap depth',
   'Live CVE intelligence and risk scoring',
@@ -171,7 +235,8 @@ export default function LoginPage({ status, onAuthenticated }) {
     'w-full rounded-xl border border-slate-700 bg-steel-850 py-2.5 pl-10 pr-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-amber/60';
 
   return (
-    <div className="grid min-h-screen place-items-center bg-steel-950 px-4 py-10">
+    <div className="relative grid min-h-screen place-items-center overflow-hidden bg-steel-950 px-4 py-10">
+      <LoginBackdrop />
       {/* theme toggle, mirrors the cockpit's settings control */}
       <button
         onClick={toggleTheme}
@@ -182,7 +247,7 @@ export default function LoginPage({ status, onAuthenticated }) {
         {theme === 'light' ? <Ico.Moon /> : <Ico.Sun />}
       </button>
 
-      <div className="eg-card w-full max-w-[940px] overflow-hidden md:grid md:grid-cols-2">
+      <div className="eg-card relative z-10 w-full max-w-[940px] overflow-hidden md:grid md:grid-cols-2">
         {/* BRAND SIDE */}
         <section className="relative hidden overflow-hidden border-r border-slate-700/60 bg-steel-850 p-8 md:flex md:flex-col">
           <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-amber/10 blur-3xl" />

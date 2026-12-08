@@ -67,6 +67,10 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
   Critical tile when it is non-zero), gave the matrix/topology view switch a sliding
   indicator and the host count its own pill, and added a left edge marker to host rows that
   carry a critical finding. These are presentation-only; the data and controls are the same.
+- Gave the sign-in screen an ambient backdrop instead of a flat fill: the cockpit's own
+  themed aurora glow plus faint radar range rings, a slow sweep and a soft spotlight behind
+  the card. It reuses the existing theme variables, so it adapts to light and dark, honours
+  reduced-motion, and leaves the sign-in card itself unchanged.
 
 ### Known limitations
 
