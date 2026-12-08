@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 
 TOOL = "ENUMGRID"
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 

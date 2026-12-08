@@ -22,6 +22,12 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-08
+
+This release adds operator sign-in and a Settings page to the web cockpit, plus a
+universal offline, air-gapped installer so the whole tool can be installed on a machine
+with no internet.
+
 ### Added
 
 - Operator sign-in for the web cockpit. Setting `ENUMGRID_ADMIN_PASSWORD` (plaintext for a
@@ -1055,6 +1061,7 @@ asserts a mobile OS.
 
 [kac]: https://keepachangelog.com/en/1.1.0/
 [semver]: https://semver.org/spec/v2.0.0.html
-[Unreleased]: https://github.com/SanthakumarParivallal/ENUMGRID/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/SanthakumarParivallal/ENUMGRID/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/SanthakumarParivallal/ENUMGRID/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/SanthakumarParivallal/ENUMGRID/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/SanthakumarParivallal/ENUMGRID/releases/tag/v1.0.0

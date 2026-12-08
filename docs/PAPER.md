@@ -203,7 +203,7 @@ The backend is Python/FastAPI (~33 modules: scanner, CVE correlation across
 NVD/`vulners`/OSV, KEV/EPSS triage, report/PDF, auth with per-IP throttling,
 structured logging). The frontend is React/Vite/TypeScript. Engineering rigour is
 part of the credibility argument rather than the research claim: the repository
-carries 1,695 automated tests (Python 1,428, being CLI 318, backend 917 and
+carries 1,740 automated tests (Python 1,473, being CLI 318, backend 962 and
 evaluation 193, plus frontend 267), CI-gated line-coverage floors (100% on
 load-bearing modules), clean
 SAST (`bandit`) and dependency audit (`pip-audit`), an SBOM, and a digest-pinned

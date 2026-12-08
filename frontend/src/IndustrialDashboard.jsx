@@ -1062,7 +1062,7 @@ function AboutSection({ onClose }) {
         <div>
           <div className="font-mono text-sm font-bold tracking-[0.14em] text-slate-100">
             ENUM<span className="eg-brand-gradient">GRID</span>
-            <span className="ml-1.5 font-sans text-xs font-normal text-slate-500">v2.0.0</span>
+            <span className="ml-1.5 font-sans text-xs font-normal text-slate-500">v2.1.0</span>
           </div>
           <div className="text-[11px] text-slate-500">Network enumeration cockpit · ICMP · ARP · NDP · mDNS · NBNS · nmap</div>
         </div>

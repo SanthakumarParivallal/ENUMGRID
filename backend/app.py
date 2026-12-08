@@ -100,7 +100,7 @@ async def _lifespan(_app: FastAPI):
         await asyncio.gather(workers, ticker, return_exceptions=True)
 
 
-app = FastAPI(title="Enumeration Platform API", version="2.0.0", lifespan=_lifespan)
+app = FastAPI(title="Enumeration Platform API", version="2.1.0", lifespan=_lifespan)
 
 # The Vite proxy makes calls same-origin in dev, but allow direct localhost
 # access too (e.g. hitting :8000 from a browser or curl).

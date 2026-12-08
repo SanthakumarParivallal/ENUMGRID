@@ -34,7 +34,7 @@ one universal bundle that installs on Linux, macOS and Windows:
 You get a single file:
 
 ```
-dist-offline/enumgrid-offline-2.0.0-universal.tar.gz
+dist-offline/enumgrid-offline-2.1.0-universal.tar.gz
 ```
 
 The EnumGrid wheel is pure Python, so one build serves every operating system.
@@ -86,16 +86,16 @@ Unpack the archive, then run the installer for the operating system.
 **Linux and macOS**
 
 ```bash
-tar -xzf enumgrid-offline-2.0.0-universal.tar.gz
-cd enumgrid-offline-2.0.0-universal
+tar -xzf enumgrid-offline-2.1.0-universal.tar.gz
+cd enumgrid-offline-2.1.0-universal
 ./install_offline.sh
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-tar -xzf enumgrid-offline-2.0.0-universal.tar.gz
-cd enumgrid-offline-2.0.0-universal
+tar -xzf enumgrid-offline-2.1.0-universal.tar.gz
+cd enumgrid-offline-2.1.0-universal
 powershell -ExecutionPolicy Bypass -File .\install_offline.ps1
 ```
 

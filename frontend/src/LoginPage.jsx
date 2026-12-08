@@ -428,7 +428,7 @@ export default function LoginPage({ status, onAuthenticated }) {
           <div className="mt-6 flex items-center gap-2 border-t border-slate-700/60 pt-4 text-[11px] text-slate-500">
             <Ico.Lock className="h-3.5 w-3.5 shrink-0 text-matrix" />
             <span>Authorized use only. Scan networks you own or are permitted to test.</span>
-            <span className="ml-auto font-mono">v2.0.0</span>
+            <span className="ml-auto font-mono">v2.1.0</span>
           </div>
         </section>
       </div>
