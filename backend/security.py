@@ -91,6 +91,19 @@ ADMIN_PASSWORD = os.environ.get("ENUMGRID_ADMIN_PASSWORD") or None
 ADMIN_PASSWORD_HASH = os.environ.get("ENUMGRID_ADMIN_PASSWORD_HASH") or None
 SESSION_TTL_S = _env_int("ENUMGRID_SESSION_TTL", 43200)                     # 12 hours
 SESSION_REMEMBER_TTL_S = _env_int("ENUMGRID_SESSION_REMEMBER_TTL", 604800)  # 7 days
+
+# A password changed from the dashboard (see set_password) is hashed and saved
+# here, owner-only (0600), so it survives a restart. The launcher points this at
+# the per-user data directory; in a source checkout it defaults next to this
+# module. A stored password takes precedence over the environment, so "change
+# password" in the UI is authoritative; clear it (clear_stored_password) to fall
+# back to ENUMGRID_ADMIN_PASSWORD / _HASH. The minimum length applies only to a
+# new password set through the UI, never to one supplied via the environment.
+_SELF_DIR = os.path.dirname(os.path.abspath(__file__))
+ADMIN_PASSWORD_FILE = os.environ.get("ENUMGRID_ADMIN_PASSWORD_FILE") or os.path.join(
+    _SELF_DIR, ".enumgrid_admin_password"
+)
+MIN_PASSWORD_LEN = 8
 _PBKDF2_ROUNDS = 240_000
 
 # A single process-wide gate on concurrent scans (set once at import).
@@ -413,9 +426,81 @@ def verify_password(password: str, encoded: str | None) -> bool:
     return hmac.compare_digest(dk, expected)
 
 
+# --------------------------------------------------------------------------- #
+# Stored (dashboard-set) password. Operators can change the password from the
+# Settings page; the new pbkdf2 hash is written here (0600) and takes precedence
+# over the environment so the change is authoritative and survives a restart.
+# --------------------------------------------------------------------------- #
+def _read_stored_password_hash() -> str | None:
+    """Return the persisted password hash, or None if no file / unreadable."""
+    try:
+        with open(ADMIN_PASSWORD_FILE, encoding="utf-8") as fh:
+            return fh.read().strip() or None
+    except OSError:
+        return None
+
+
+# Loaded once at import; refreshed by set_password / clear_stored_password, and
+# re-read by reload_stored_password (used by the launcher and the tests).
+_stored_password_hash: str | None = _read_stored_password_hash()
+
+
+def reload_stored_password() -> str | None:
+    """Re-read the stored password hash from disk into the module cache."""
+    global _stored_password_hash
+    _stored_password_hash = _read_stored_password_hash()
+    return _stored_password_hash
+
+
+def set_password(new_password: str) -> None:
+    """Hash ``new_password``, persist it (0600) and make it effective immediately.
+
+    Overrides ENUMGRID_ADMIN_PASSWORD / _HASH until cleared. The caller is
+    responsible for policy checks (length, differs-from-current); this just stores.
+    """
+    global _stored_password_hash
+    encoded = hash_password(new_password)
+    os.makedirs(os.path.dirname(os.path.abspath(ADMIN_PASSWORD_FILE)), exist_ok=True)
+    fd = os.open(ADMIN_PASSWORD_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, (encoded + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+    os.chmod(ADMIN_PASSWORD_FILE, 0o600)  # tighten even if the file pre-existed
+    _stored_password_hash = encoded
+
+
+def clear_stored_password() -> bool:
+    """Remove a dashboard-set password, reverting to the environment. True if one
+    existed."""
+    global _stored_password_hash
+    existed = _stored_password_hash is not None
+    try:
+        os.remove(ADMIN_PASSWORD_FILE)
+    except OSError:
+        pass  # already absent; reverting is still the intended end state
+    _stored_password_hash = None
+    return existed
+
+
+def password_source() -> str:
+    """Where the active password comes from: 'app' (set in the dashboard),
+    'environment' (ENUMGRID_ADMIN_PASSWORD / _HASH) or 'none'."""
+    if _stored_password_hash:
+        return "app"
+    if ADMIN_PASSWORD_HASH or ADMIN_PASSWORD:
+        return "environment"
+    return "none"
+
+
+def _active_password_hash() -> str | None:
+    """The hash to verify against: a dashboard-set password wins over the env hash."""
+    return _stored_password_hash or ADMIN_PASSWORD_HASH
+
+
 def _password_configured() -> bool:
-    """True when a password login is enabled (a hash or a plaintext password)."""
-    return bool(ADMIN_PASSWORD_HASH or ADMIN_PASSWORD)
+    """True when a password login is enabled (stored, hashed or plaintext)."""
+    return bool(_stored_password_hash or ADMIN_PASSWORD_HASH or ADMIN_PASSWORD)
 
 
 def check_password(username: str | None, password: str | None) -> bool:
@@ -427,8 +512,9 @@ def check_password(username: str | None, password: str | None) -> bool:
     if not _password_configured():
         return False
     user_ok = hmac.compare_digest((username or "").strip(), ADMIN_USER)
-    if ADMIN_PASSWORD_HASH:
-        pass_ok = verify_password(password or "", ADMIN_PASSWORD_HASH)
+    active_hash = _active_password_hash()
+    if active_hash:
+        pass_ok = verify_password(password or "", active_hash)
     else:
         pass_ok = hmac.compare_digest(password or "", ADMIN_PASSWORD or "")
     return user_ok and pass_ok

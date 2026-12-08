@@ -38,6 +38,19 @@ The format follows [Keep a Changelog 1.1.0][kac] and the project versions accord
   of 401s. The new backend endpoints and the password and session helpers are held to the
   project's 100% backend coverage gate; both the dark and light themes of the screen are
   verified in the browser.
+- A Settings page in the web cockpit, opened from the gear, the command palette or the
+  `settings` command. It gathers the cockpit's controls into one surface with a section
+  rail: Account and security, Appearance (theme, reset matrix columns), Integrations (API
+  token, NVD key), AI copilot and About. From Account and security an operator can change
+  the sign-in password: `POST /api/auth/change-password` verifies the current password,
+  enforces a minimum length and that the new password differs, stores it as a pbkdf2 hash
+  in an owner-only (0600) file in the per-user data directory, revokes every existing
+  session and returns a fresh token so the current browser stays signed in. A password set
+  this way takes precedence over `ENUMGRID_ADMIN_PASSWORD` / `_HASH` from then on (remove
+  the file to revert to the environment), and `GET /api/auth/status` now reports where the
+  active password comes from so the page can say so. The new endpoint and the stored
+  password helpers are held to the project's 100% backend coverage gate; the page and the
+  change-password flow are verified in the browser.
 - Offline, air-gapped installation for every supported operating system.
   `scripts/make_offline_bundle.sh` (also `make offline-bundle`), run once on a machine
   with internet, builds a single universal bundle that installs on Linux (x86_64 and

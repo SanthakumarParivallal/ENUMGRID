@@ -31,6 +31,10 @@ def _reset(tmp_path, monkeypatch):
     monkeypatch.setattr(security, "ADMIN_PASSWORD", None)
     monkeypatch.setattr(security, "ADMIN_PASSWORD_HASH", None)
     monkeypatch.setattr(security, "ADMIN_USER", "admin")
+    # Isolate the stored-password file under tmp so set_password never writes into
+    # the repo, and start each test with no dashboard-set password.
+    monkeypatch.setattr(security, "ADMIN_PASSWORD_FILE", str(tmp_path / ".enumgrid_admin_password"))
+    monkeypatch.setattr(security, "_stored_password_hash", None)
     yield
     security.reset_sessions()
     security.reset_auth_throttle()
@@ -246,3 +250,127 @@ def test_logout_revokes_session(monkeypatch):
     assert client.get("/api/auth/status", headers={"Authorization": f"Bearer {tok}"}).json()["authenticated"] is False
     # logging out again is a harmless no-op
     assert client.post("/api/auth/logout", headers={"Authorization": f"Bearer {tok}"}).json()["revoked"] is False
+
+
+# --------------------------------------------------------------------------- #
+# Stored (dashboard-set) password: set_password / clear / source / precedence
+# --------------------------------------------------------------------------- #
+def test_set_password_persists_and_takes_effect():
+    assert security._password_configured() is False
+    security.set_password("dashb0ard-pw")
+    assert security._password_configured() is True
+    assert security.password_source() == "app"
+    assert security.check_password("admin", "dashb0ard-pw") is True
+    assert security.check_password("admin", "nope") is False
+    # Persisted to disk: a fresh read returns the same cached hash.
+    assert security.reload_stored_password() == security._stored_password_hash
+
+
+def test_stored_password_overrides_environment(monkeypatch):
+    monkeypatch.setattr(security, "ADMIN_PASSWORD", "env-pw")
+    security.set_password("app-pw-123")
+    # The app-set password wins; the environment password no longer authenticates.
+    assert security.check_password("admin", "app-pw-123") is True
+    assert security.check_password("admin", "env-pw") is False
+    assert security.password_source() == "app"
+
+
+def test_clear_stored_password_reverts_to_env(monkeypatch):
+    monkeypatch.setattr(security, "ADMIN_PASSWORD", "env-pw")
+    security.set_password("app-pw-123")
+    assert security.clear_stored_password() is True    # a stored password existed
+    assert security.clear_stored_password() is False   # already gone -> no-op
+    assert security.password_source() == "environment"
+    assert security.check_password("admin", "env-pw") is True
+
+
+def test_password_source_none_when_unset():
+    assert security.password_source() == "none"
+
+
+def test_reload_reads_missing_then_empty_file():
+    # The fixture points at a path that does not exist yet -> None.
+    assert security.reload_stored_password() is None
+    # An all-whitespace file is treated as unset.
+    with open(security.ADMIN_PASSWORD_FILE, "w", encoding="utf-8") as fh:
+        fh.write("   \n")
+    assert security.reload_stored_password() is None
+
+
+# --------------------------------------------------------------------------- #
+# POST /api/auth/change-password
+# --------------------------------------------------------------------------- #
+def _login(password):
+    """Log in and return the session token (password mode must be configured)."""
+    return client.post("/api/auth/login", json={"username": "admin", "password": password}).json()["token"]
+
+
+def test_change_password_requires_admin(monkeypatch):
+    monkeypatch.setattr(security, "ADMIN_PASSWORD", "oldpassw0rd")
+    # No credential presented, auth required -> 401 (not an admin).
+    r = client.post("/api/auth/change-password",
+                    json={"current_password": "oldpassw0rd", "new_password": "newpassw0rd"})
+    assert r.status_code == 401
+
+
+def test_change_password_not_configured_400():
+    # Open mode grants admin, but there is no password to change.
+    r = client.post("/api/auth/change-password",
+                    json={"current_password": "x", "new_password": "newpassw0rd"})
+    assert r.status_code == 400
+
+
+def test_change_password_wrong_current_401(monkeypatch):
+    monkeypatch.setattr(security, "ADMIN_PASSWORD", "oldpassw0rd")
+    tok = _login("oldpassw0rd")
+    r = client.post("/api/auth/change-password", headers={"Authorization": f"Bearer {tok}"},
+                    json={"current_password": "wrong", "new_password": "newpassw0rd"})
+    assert r.status_code == 401
+
+
+def test_change_password_type_validation_422(monkeypatch):
+    monkeypatch.setattr(security, "ADMIN_PASSWORD", "oldpassw0rd")
+    tok = _login("oldpassw0rd")
+    r = client.post("/api/auth/change-password", headers={"Authorization": f"Bearer {tok}"},
+                    json={"current_password": "oldpassw0rd", "new_password": 123})
+    assert r.status_code == 422
+
+
+def test_change_password_too_short_400(monkeypatch):
+    monkeypatch.setattr(security, "ADMIN_PASSWORD", "oldpassw0rd")
+    tok = _login("oldpassw0rd")
+    r = client.post("/api/auth/change-password", headers={"Authorization": f"Bearer {tok}"},
+                    json={"current_password": "oldpassw0rd", "new_password": "short"})
+    assert r.status_code == 400
+
+
+def test_change_password_same_as_current_400(monkeypatch):
+    monkeypatch.setattr(security, "ADMIN_PASSWORD", "oldpassw0rd")
+    tok = _login("oldpassw0rd")
+    r = client.post("/api/auth/change-password", headers={"Authorization": f"Bearer {tok}"},
+                    json={"current_password": "oldpassw0rd", "new_password": "oldpassw0rd"})
+    assert r.status_code == 400
+
+
+def test_change_password_success_rotates_sessions(monkeypatch):
+    monkeypatch.setattr(security, "ADMIN_PASSWORD", "oldpassw0rd")
+    old = _login("oldpassw0rd")
+    r = client.post("/api/auth/change-password", headers={"Authorization": f"Bearer {old}"},
+                    json={"current_password": "oldpassw0rd", "new_password": "newpassw0rd"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True and body["token"] and body["expires_in"] == security.SESSION_TTL_S
+    new = body["token"]
+    # The old session is revoked; the returned one works.
+    assert client.get("/api/auth/status", headers={"Authorization": f"Bearer {old}"}).json()["authenticated"] is False
+    assert client.get("/api/auth/status", headers={"Authorization": f"Bearer {new}"}).json()["authenticated"] is True
+    # The new password is now authoritative (overrides the env password).
+    assert security.check_password("admin", "newpassw0rd") is True
+    assert security.check_password("admin", "oldpassw0rd") is False
+    assert security.password_source() == "app"
+
+
+def test_status_reports_password_source(monkeypatch):
+    assert client.get("/api/auth/status").json()["password_source"] == "none"
+    monkeypatch.setattr(security, "ADMIN_PASSWORD", "oldpassw0rd")
+    assert client.get("/api/auth/status").json()["password_source"] == "environment"

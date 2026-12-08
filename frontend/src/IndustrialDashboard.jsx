@@ -23,7 +23,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useScan } from './context/ScanContext.jsx';
 import { usePreferences, colWidth, COL_DEFAULTS } from './lib/preferences.js';
-import { authFetch, useApiToken } from './lib/auth.js';
+import { authFetch, useApiToken, setToken } from './lib/auth.js';
 import { privMeta, rawScanAvailable, canOfferElevation } from './lib/privilege.js';
 import { useFocusTrap } from './lib/useFocusTrap.js';
 import { useToast } from './lib/toast.jsx';
@@ -803,90 +803,344 @@ function ExportMenu({ disabled, btnBase }) {
  * ========================================================================== */
 
 function SettingsMenu({ btnBase }) {
-  const { theme, toggleTheme } = usePreferences();
-  const auth = useAuth();
-  const [open, setOpen] = useState(false);
-  useEscapeToClose(open, useCallback(() => setOpen(false), []));
-  const row = 'flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-xs';
-  const toggleBtn = (active) =>
-    `inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-semibold transition ${
-      active ? 'border-amber/50 bg-amber/10 text-amber' : 'border-slate-700 bg-steel-900 text-slate-400 hover:text-slate-200'
-    }`;
+  // The gear opens the full Settings page (owned by <SettingsLayer/>). Kept as a
+  // thin trigger so the command bar stays uncluttered.
+  return (
+    <button
+      onClick={() => window.dispatchEvent(new Event('eg:open-settings'))}
+      aria-haspopup="dialog"
+      aria-label="Settings"
+      title="Settings: account, password, appearance, integrations"
+      className={`${btnBase} border-slate-700 bg-steel-900 text-slate-400 hover:border-slate-500 hover:text-slate-200`}
+    >
+      <Icon.Gear className="h-4 w-4" />
+    </button>
+  );
+}
+
+/* ========================================================================== *
+ * Settings page: a full, professional settings surface with a section rail
+ * (account & password, appearance, integrations, copilot, about). Opened from
+ * the gear, the command palette, or an `eg:open-settings` event; closed with
+ * Esc or the backdrop. The change-password flow is the headline control.
+ * ========================================================================== */
+
+const SETTINGS_SECTIONS = [
+  { id: 'account', label: 'Account & security', Icon: Icon.Shield },
+  { id: 'appearance', label: 'Appearance', Icon: Icon.Sun },
+  { id: 'integrations', label: 'Integrations', Icon: Icon.Key },
+  { id: 'copilot', label: 'AI copilot', Icon: Icon.Activity },
+  { id: 'about', label: 'About', Icon: Icon.Info },
+];
+
+const EG_FIELD =
+  'w-full rounded-lg border border-slate-700 bg-steel-900 px-3 py-2 text-sm text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-amber/60 focus-visible:ring-2 focus-visible:ring-sky-400';
+
+function SettingLabel({ children }) {
+  return (
+    <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+      {children}
+    </label>
+  );
+}
+
+function ChangePasswordForm() {
+  const { toast } = useToast();
+  const [cur, setCur] = useState('');
+  const [nw, setNw] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null); // { ok: boolean, text: string }
+
+  const tooShort = nw.length > 0 && nw.length < 8;
+  const mismatch = confirm.length > 0 && nw !== confirm;
+  const canSubmit = !busy && !!cur && nw.length >= 8 && nw === confirm;
+
+  const submit = (e) => {
+    e.preventDefault();
+    if (!canSubmit) return;
+    setBusy(true);
+    setMsg(null);
+    authFetch('/api/auth/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ current_password: cur, new_password: nw }),
+    })
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(body.detail || `Request failed (HTTP ${r.status}).`);
+        return body;
+      })
+      .then((body) => {
+        if (body.token) setToken(body.token); // keep this browser signed in
+        setCur('');
+        setNw('');
+        setConfirm('');
+        setMsg({ ok: true, text: 'Password changed. This device stays signed in; any other device must sign in again.' });
+        toast('Password changed.', { type: 'success' });
+      })
+      .catch((err) => setMsg({ ok: false, text: err.message }))
+      .finally(() => setBusy(false));
+  };
 
   return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label="Settings"
-        title="Settings: theme, API token, NVD key"
-        className={`${btnBase} border-slate-700 bg-steel-900 text-slate-400 hover:border-slate-500 hover:text-slate-200`}
-      >
-        <Icon.Gear className="h-4 w-4" />
-      </button>
-      {open && (
-        <>
-          <Backdrop onClose={() => setOpen(false)} className="fixed inset-0 z-30" />
-          <div role="menu" aria-label="Settings" className="eg-card absolute right-0 z-40 mt-1.5 w-[280px] p-2">
-            <div className="mb-1 px-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500">Appearance</div>
-            <div className={row}>
-              <span className="text-slate-300">Theme</span>
-              <button onClick={toggleTheme} className={toggleBtn(theme === 'light')}>
-                {theme === 'light' ? <Icon.Sun className="h-3.5 w-3.5" /> : <Icon.Moon className="h-3.5 w-3.5" />}
-                {theme === 'light' ? 'Light' : 'Dark'}
-              </button>
-            </div>
-            <div className="my-2 border-t border-slate-700/60" />
-            <div className="mb-1 px-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500">Integrations</div>
-            <div className="flex flex-col gap-1.5 px-1 py-1">
-              <ApiTokenButton />
-              <NvdKeyButton />
-            </div>
-            <div className="my-2 border-t border-slate-700/60" />
-            <button
-              onClick={() => { setOpen(false); window.dispatchEvent(new Event('eg:open-operations')); }}
-              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-slate-300 outline-none transition hover:bg-steel-800 hover:text-slate-100 focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              <span className="flex items-center gap-1.5"><Icon.Radar className="h-3.5 w-3.5" /> Operations</span>
-              <span className="text-[10px] text-slate-500">passive · schedules · campaign</span>
-            </button>
-            <button
-              onClick={() => { setOpen(false); window.dispatchEvent(new Event('eg:open-copilot')); }}
-              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-slate-300 outline-none transition hover:bg-steel-800 hover:text-slate-100 focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              <span className="flex items-center gap-1.5"><Icon.Activity className="h-3.5 w-3.5" /> AI Copilot</span>
-              {/* Ollama and Gemini are the free providers and Ollama is the
-                  default, and naming only the two paid ones sent operators to the
-                  options that cost money. */}
-              <span className="text-[10px] text-slate-500">chat · local or cloud</span>
-            </button>
-            <button
-              onClick={() => { setOpen(false); window.dispatchEvent(new Event('eg:open-help')); }}
-              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-slate-300 outline-none transition hover:bg-steel-800 hover:text-slate-100 focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              <span className="flex items-center gap-1.5"><Icon.Terminal className="h-3.5 w-3.5" /> Keyboard shortcuts</span>
-              <kbd className="rounded border border-slate-600 bg-steel-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">?</kbd>
-            </button>
-            {auth.authRequired && (
-              <>
-                <div className="my-2 border-t border-slate-700/60" />
-                <div className="flex items-center justify-between px-2 pb-1 text-[10px] text-slate-500">
-                  <span>Signed in as <span className="font-semibold text-slate-300">{auth.username || auth.role || 'operator'}</span></span>
-                </div>
-                <button
-                  onClick={() => { setOpen(false); window.dispatchEvent(new Event('eg:logout')); }}
-                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-crimson-glow outline-none transition hover:bg-crimson/10 focus-visible:ring-2 focus-visible:ring-sky-400"
-                >
-                  <span className="flex items-center gap-1.5"><Icon.Power className="h-3.5 w-3.5" /> Sign out</span>
-                </button>
-              </>
-            )}
-          </div>
-        </>
+    <form onSubmit={submit} className="space-y-3">
+      <div>
+        <SettingLabel>Current password</SettingLabel>
+        <input type={show ? 'text' : 'password'} value={cur} onChange={(e) => setCur(e.target.value)}
+          autoComplete="current-password" spellCheck={false} className={EG_FIELD} placeholder="Enter current password" />
+      </div>
+      <div>
+        <SettingLabel>New password</SettingLabel>
+        <input type={show ? 'text' : 'password'} value={nw} onChange={(e) => setNw(e.target.value)}
+          autoComplete="new-password" spellCheck={false} className={EG_FIELD} placeholder="At least 8 characters"
+          aria-invalid={tooShort || undefined} />
+        {tooShort && <p className="mt-1 text-[11px] text-amber">Use at least 8 characters.</p>}
+      </div>
+      <div>
+        <SettingLabel>Confirm new password</SettingLabel>
+        <input type={show ? 'text' : 'password'} value={confirm} onChange={(e) => setConfirm(e.target.value)}
+          autoComplete="new-password" spellCheck={false} className={EG_FIELD} placeholder="Re-enter new password"
+          aria-invalid={mismatch || undefined} />
+        {mismatch && <p className="mt-1 text-[11px] text-amber">Passwords do not match.</p>}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
+          <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)}
+            className="h-3.5 w-3.5 rounded border-slate-600 bg-steel-900 accent-amber" />
+          Show passwords
+        </label>
+        <button type="submit" disabled={!canSubmit}
+          className="inline-flex items-center gap-2 rounded-lg border border-amber/50 bg-amber/15 px-4 py-2 text-sm font-semibold text-amber transition hover:bg-amber hover:text-steel-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50">
+          <Icon.Lock className="h-4 w-4" /> {busy ? 'Saving…' : 'Change password'}
+        </button>
+      </div>
+      {msg && (
+        <p role={msg.ok ? 'status' : 'alert'}
+          className={`rounded-lg border px-3 py-2 text-xs leading-relaxed ${msg.ok ? 'border-matrix/40 bg-matrix/10 text-matrix' : 'border-crimson/40 bg-crimson/10 text-crimson-glow'}`}>
+          {msg.text}
+        </p>
       )}
+    </form>
+  );
+}
+
+function AccountSection() {
+  const auth = useAuth();
+  const sourceNote =
+    auth.passwordSource === 'app'
+      ? 'Your password was set here in the app.'
+      : auth.passwordSource === 'environment'
+        ? 'Your password currently comes from the environment (ENUMGRID_ADMIN_PASSWORD). Changing it here stores a new password that takes precedence from now on.'
+        : null;
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-700/70 bg-steel-900/60 px-4 py-3">
+        <div className="flex items-center gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber/15 text-amber">
+            <Icon.Shield className="h-5 w-5" />
+          </span>
+          <div>
+            <div className="text-sm font-semibold text-slate-100">
+              {auth.authRequired ? auth.username || 'operator' : 'Open mode'}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {auth.authRequired ? `Role: ${auth.role || 'admin'}` : 'No sign-in required on this host'}
+            </div>
+          </div>
+        </div>
+        {auth.authRequired && (
+          <button onClick={() => window.dispatchEvent(new Event('eg:logout'))}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-crimson/40 bg-crimson/10 px-3 py-1.5 text-xs font-semibold text-crimson-glow transition hover:bg-crimson/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">
+            <Icon.Power className="h-3.5 w-3.5" /> Sign out
+          </button>
+        )}
+      </div>
+      <section>
+        <h3 className="mb-1 text-sm font-semibold text-slate-100">Change password</h3>
+        {auth.passwordLogin ? (
+          <>
+            {sourceNote && <p className="mb-3 text-xs leading-relaxed text-slate-400">{sourceNote}</p>}
+            <ChangePasswordForm />
+          </>
+        ) : (
+          <p className="rounded-lg border border-slate-700/70 bg-steel-900/60 px-3 py-2.5 text-xs leading-relaxed text-slate-400">
+            Password sign-in is not enabled on this deployment. To require a login, set{' '}
+            <span className="font-mono text-slate-200">ENUMGRID_ADMIN_PASSWORD</span> (or{' '}
+            <span className="font-mono text-slate-200">ENUMGRID_ADMIN_PASSWORD_HASH</span>) and restart EnumGrid.
+          </p>
+        )}
+      </section>
     </div>
   );
+}
+
+function AppearanceSection() {
+  const { theme, toggleTheme, resetColWidths } = usePreferences();
+  const seg = (active) =>
+    `inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+      active ? 'bg-amber text-steel-950' : 'text-slate-400 hover:text-slate-200'
+    }`;
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-sm font-semibold text-slate-100">Theme</div>
+          <div className="text-[11px] text-slate-500">Cockpit dark, or paper light.</div>
+        </div>
+        <div className="inline-flex rounded-lg border border-slate-700 bg-steel-900 p-0.5">
+          <button onClick={() => theme !== 'dark' && toggleTheme()} className={seg(theme === 'dark')} aria-pressed={theme === 'dark'}>
+            <Icon.Moon className="h-3.5 w-3.5" /> Dark
+          </button>
+          <button onClick={() => theme !== 'light' && toggleTheme()} className={seg(theme === 'light')} aria-pressed={theme === 'light'}>
+            <Icon.Sun className="h-3.5 w-3.5" /> Light
+          </button>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-700/60 pt-4">
+        <div>
+          <div className="text-sm font-semibold text-slate-100">Asset matrix columns</div>
+          <div className="text-[11px] text-slate-500">Reset any resized columns to their default widths.</div>
+        </div>
+        <button onClick={resetColWidths}
+          className="rounded-lg border border-slate-700 bg-steel-900 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">
+          Reset widths
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function IntegrationsSection() {
+  return (
+    <div className="space-y-6">
+      <section>
+        <h3 className="text-sm font-semibold text-slate-100">API token (RBAC)</h3>
+        <p className="mb-2 text-xs leading-relaxed text-slate-400">
+          Only needed when the backend runs with role tokens (<span className="font-mono text-slate-300">ENUMGRID_ADMIN_TOKEN</span> /{' '}
+          <span className="font-mono text-slate-300">ENUMGRID_VIEWER_TOKEN</span>). Stored in this browser and attached as a bearer header.
+        </p>
+        <ApiTokenButton />
+      </section>
+      <section className="border-t border-slate-700/60 pt-4">
+        <h3 className="text-sm font-semibold text-slate-100">CVE intelligence (NVD)</h3>
+        <p className="mb-2 text-xs leading-relaxed text-slate-400">
+          A free NVD API key raises the live vulnerability-lookup rate limit. Saved on the server (owner-only 0600 file), never logged.
+        </p>
+        <NvdKeyButton />
+      </section>
+    </div>
+  );
+}
+
+function CopilotSection({ onClose }) {
+  return (
+    <div className="space-y-4">
+      <p className="text-xs leading-relaxed text-slate-400">
+        The AI copilot explains findings, drafts next steps and answers questions about a scan. It runs locally with Ollama (free) or
+        against a cloud provider you configure with a key under Integrations.
+      </p>
+      <button onClick={() => { onClose(); window.dispatchEvent(new Event('eg:open-copilot')); }}
+        className="inline-flex items-center gap-2 rounded-lg border border-sky-400/40 bg-sky-400/10 px-4 py-2 text-sm font-semibold text-sky-300 transition hover:bg-sky-400/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">
+        <Icon.Activity className="h-4 w-4" /> Open AI copilot
+      </button>
+    </div>
+  );
+}
+
+function AboutSection({ onClose }) {
+  const link =
+    'flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-steel-900 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400';
+  const go = (evt) => { onClose(); window.dispatchEvent(new Event(evt)); };
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber text-steel-950">
+          <Icon.Shield className="h-5 w-5" />
+        </span>
+        <div>
+          <div className="font-mono text-sm font-bold tracking-[0.14em] text-slate-100">
+            ENUM<span className="eg-brand-gradient">GRID</span>
+            <span className="ml-1.5 font-sans text-xs font-normal text-slate-500">v2.0.0</span>
+          </div>
+          <div className="text-[11px] text-slate-500">Network enumeration cockpit · ICMP · ARP · NDP · mDNS · NBNS · nmap</div>
+        </div>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <button onClick={() => go('eg:open-operations')} className={link}>
+          <span className="flex items-center gap-1.5"><Icon.Radar className="h-3.5 w-3.5" /> Operations</span>
+          <span className="text-[10px] text-slate-500">passive · schedules</span>
+        </button>
+        <button onClick={() => go('eg:open-help')} className={link}>
+          <span className="flex items-center gap-1.5"><Icon.Terminal className="h-3.5 w-3.5" /> Keyboard shortcuts</span>
+          <kbd className="rounded border border-slate-600 bg-steel-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">?</kbd>
+        </button>
+      </div>
+      <p className="rounded-lg border border-slate-700/60 bg-steel-900/50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+        Authorized use only. Scan networks you own or are explicitly permitted to test.
+      </p>
+    </div>
+  );
+}
+
+function SettingsOverlay({ onClose }) {
+  useEscapeToClose(true, onClose);
+  const ref = useFocusTrap();
+  const [section, setSection] = useState('account');
+  return (
+    <div className="fixed inset-0 z-[80] overflow-y-auto overscroll-contain p-4" role="dialog" aria-modal="true" aria-label="Settings">
+      <Backdrop onClose={onClose} className="fixed inset-0 bg-black/60 backdrop-blur-sm" />
+      <div className="relative z-10 flex min-h-full items-center justify-center">
+        <div ref={ref} tabIndex={-1} style={{ maxHeight: '88vh' }}
+          className="eg-card flex w-full max-w-3xl flex-col overflow-hidden outline-none">
+          <div className="flex items-center justify-between border-b border-slate-700/70 px-5 py-3.5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+              <Icon.Gear className="h-4 w-4 text-amber" /> Settings
+            </h2>
+            <button onClick={onClose} aria-label="Close settings"
+              className="rounded p-1 text-slate-500 outline-none transition hover:bg-steel-800 hover:text-slate-200 focus-visible:ring-2 focus-visible:ring-sky-400">
+              <Icon.X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+            <nav aria-label="Settings sections"
+              className="flex shrink-0 gap-1 overflow-x-auto border-b border-slate-700/70 p-2 sm:w-52 sm:flex-col sm:overflow-x-visible sm:border-b-0 sm:border-r">
+              {SETTINGS_SECTIONS.map((s) => {
+                const active = s.id === section;
+                return (
+                  <button key={s.id} onClick={() => setSection(s.id)} aria-current={active || undefined}
+                    className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                      active ? 'bg-amber/15 text-amber' : 'text-slate-400 hover:bg-steel-800 hover:text-slate-200'
+                    }`}>
+                    <s.Icon className="h-4 w-4 shrink-0" /> <span className="whitespace-nowrap">{s.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">
+              {section === 'account' && <AccountSection />}
+              {section === 'appearance' && <AppearanceSection />}
+              {section === 'integrations' && <IntegrationsSection />}
+              {section === 'copilot' && <CopilotSection onClose={onClose} />}
+              {section === 'about' && <AboutSection onClose={onClose} />}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Owns the Settings page; opens on the `eg:open-settings` event. */
+function SettingsLayer() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const openEvt = () => setOpen(true);
+    window.addEventListener('eg:open-settings', openEvt);
+    return () => window.removeEventListener('eg:open-settings', openEvt);
+  }, []);
+  return open ? <SettingsOverlay onClose={() => setOpen(false)} /> : null;
 }
 
 /* ========================================================================== *
@@ -2800,6 +3054,7 @@ function CommandPalette() {
     list.push({ id: 'search', label: 'Focus search', Icon: Icon.Search, keywords: ['find', 'filter'], run: () => document.querySelector('input[type="search"]')?.focus() });
     list.push({ id: 'theme', label: 'Toggle light / dark theme', Icon: Icon.Moon, keywords: ['dark', 'light', 'appearance'], run: toggleTheme });
     list.push({ id: 'help', label: 'Keyboard shortcuts', Icon: Icon.Terminal, keywords: ['keys', 'cheatsheet'], run: () => window.dispatchEvent(new Event('eg:open-help')) });
+    list.push({ id: 'settings', label: 'Settings: account, password, integrations…', Icon: Icon.Gear, keywords: ['settings', 'password', 'change password', 'account', 'preferences', 'theme', 'token', 'nvd'], run: () => window.dispatchEvent(new Event('eg:open-settings')) });
     return list;
   }, [running, target, deepScan, monitor, unscanned, hasHosts, startScan, stopScan, toggleDeep, toggleMonitor, scanAll, downloadReport, exportCsv, exportJson, toggleTheme, runExport]);
 
@@ -3386,6 +3641,7 @@ export default function IndustrialDashboard() {
       <ShortcutsLayer />
       <OperationsLayer />
       <CopilotLayer />
+      <SettingsLayer />
       <CommandPalette />
       <div className="eg-aurora" />
       {booting && <BootSplash onDone={finishBoot} />}

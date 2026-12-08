@@ -55,6 +55,8 @@ oui.txt
 .certs/
 # NVD API key persisted from the dashboard (owner-only file, never committed)
 .enumgrid_nvd_key
+# Operator password changed from the dashboard (pbkdf2 hash, owner-only file)
+.enumgrid_admin_password
 # Copilot LLM keys + provider choice, persisted from the dashboard (owner-only)
 .enumgrid_anthropic_key
 .enumgrid_openai_key

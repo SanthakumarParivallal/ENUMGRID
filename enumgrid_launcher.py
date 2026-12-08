@@ -42,6 +42,7 @@ _STATE_ENV_FILES = {
     "ENUMGRID_AUDIT_LOG": "enumgrid_audit.log",
     "ENUMGRID_SCHEDULE_PATH": "schedules.json",
     "ENUMGRID_NVD_KEY_FILE": ".enumgrid_nvd_key",
+    "ENUMGRID_ADMIN_PASSWORD_FILE": ".enumgrid_admin_password",
 }
 
 

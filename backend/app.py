@@ -533,6 +533,9 @@ def auth_status(
         "username": security.ADMIN_USER if security._password_configured() else None,
         "password_login": security._password_configured(),
         "token_login": bool(security.ADMIN_TOKEN or security.API_TOKEN or security.VIEWER_TOKEN),
+        # Where the active password comes from, so the Settings page can tell the
+        # operator whether a change here overrides an environment-set password.
+        "password_source": security.password_source(),
     }
 
 
@@ -574,6 +577,50 @@ def auth_logout(
     revoked = security.revoke_session(security._provided(token, authorization))
     audit.record("auth_logout", ok=revoked)
     return {"ok": True, "revoked": revoked}
+
+
+@app.post("/api/auth/change-password")
+def auth_change_password(
+    payload: dict = Body(...),
+    token: str | None = Query(None),
+    authorization: str | None = Header(None),
+) -> JSONResponse:
+    """Change the operator password (admin only).
+
+    Requires a valid admin credential *and* the current password (so a stolen or
+    forgotten-open session cannot silently reset it). The new password is hashed
+    and stored 0600, taking precedence over ENUMGRID_ADMIN_PASSWORD / _HASH on
+    every future start. All existing sessions are revoked (any other signed-in
+    browser must re-authenticate with the new password) and a fresh session token
+    is returned so the caller stays signed in. The password is never logged.
+    """
+    if not security.admin_ok(token, authorization):
+        raise HTTPException(status_code=401, detail="admin authentication required")
+    if not security._password_configured():
+        # Nothing to change: password sign-in is not enabled on this deployment.
+        raise HTTPException(status_code=400, detail="password login is not configured")
+    current = payload.get("current_password")
+    new = payload.get("new_password")
+    if not isinstance(current, str) or not isinstance(new, str):
+        raise HTTPException(
+            status_code=422, detail="current_password and new_password must be strings"
+        )
+    if not security.check_password(security.ADMIN_USER, current):
+        audit.record("auth_password_change", ok=False)
+        raise HTTPException(status_code=401, detail="current password is incorrect")
+    new = new.strip()
+    if len(new) < security.MIN_PASSWORD_LEN:
+        raise HTTPException(
+            status_code=400,
+            detail=f"new password must be at least {security.MIN_PASSWORD_LEN} characters",
+        )
+    if security.check_password(security.ADMIN_USER, new):
+        raise HTTPException(status_code=400, detail="new password must differ from the current one")
+    security.set_password(new)
+    security.reset_sessions()  # force every other session to re-authenticate
+    tok, ttl_s = security.issue_session("admin")
+    audit.record("auth_password_change", ok=True)  # records the action, never the password
+    return JSONResponse({"ok": True, "token": tok, "expires_in": ttl_s})
 
 
 @app.get("/api/settings/nvd")

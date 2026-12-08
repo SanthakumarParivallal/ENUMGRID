@@ -28,6 +28,7 @@ const DEFAULT_AUTH = Object.freeze({
   role: 'admin',
   passwordLogin: false,
   tokenLogin: false,
+  passwordSource: 'none',
   logout: () => {},
 });
 
@@ -46,6 +47,7 @@ function normalize(status) {
     role: status.role || null,
     passwordLogin: !!status.password_login,
     tokenLogin: !!status.token_login,
+    passwordSource: status.password_source || 'none',
   };
 }
 
